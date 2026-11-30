@@ -955,14 +955,17 @@ for (const c of ['git -C ~/my-ai-system pull --ff-only', 'git -C ~/my-ai-system 
   t('design gate: a verdict the builder wrote itself is not a critic review', has({ forged: true }, 'at least 2 rounds'), true);
   t('design gate: a BUILD card is not gated', (() => { build({ type: 'BUILD' }); return designGate(T, tp); })(), null);
   // automatic pipelines: the same gate, fed by the pipeline's own evidence file
-  { const cli = (o = {}) => { build(); fs.mkdirSync(path.join(D, 'refs'), { recursive: true });
+  { const cli = (o = {}) => { build({ fewItems: !!o.fewItems }); fs.mkdirSync(path.join(D, 'refs'), { recursive: true });
       const big = (w) => Buffer.concat([png(w, 900), Buffer.alloc(8000)]);
       urls.concat(avoidUrls).forEach((u, i) => { if (!(o.missingShot && i === 0)) fs.writeFileSync(path.join(D, `refs/0${i + 1}.png`), big(1440)); });
-      fs.writeFileSync(path.join(D, 'EVIDENCE.json'), JSON.stringify({ trade: 'bakery', site: 'sites/nuit', rulings: ['2026-10-24 use the design tools with a critique loop: followed'], skills: o.fewSkills ? ['impeccable'] : ['impeccable', 'taste-skill', 'frontend-design'],
+      fs.writeFileSync(path.join(D, 'EVIDENCE.json'), JSON.stringify({ trade: 'bakery', ...(o.waived !== undefined ? { material_waived: o.waived } : {}), site: 'sites/nuit', rulings: ['2026-10-24 use the design tools with a critique loop: followed'], skills: o.fewSkills ? ['impeccable'] : ['impeccable', 'taste-skill', 'frontend-design'],
         opened: urls.concat(avoidUrls).map((u, i) => ({ url: u, screenshot: `docs/design/nuit/refs/0${i + 1}.png` })), critics: [verdictTxt('FAIL'), verdictTxt(o.lastFail ? 'FAIL' : 'PASS')], edits: o.noEdit ? [] : [{ after_round: 1, file: 'index.html' }], viewed: ['shots/phone.png', 'shots/desktop.png'] }));
       const keep = fs.readFileSync(path.join(T, '.claude/system.json'), 'utf8'); fs.writeFileSync(path.join(T, '.claude/system.json'), JSON.stringify({ ...JSON.parse(keep), designBaseRequired: false }) + '\n');
       try { return execSync(`node "${SRC}/scripts/design-check.mjs" "${T}" nuit`, { encoding: 'utf8' }); } catch (e) { return String(e.stdout || ''); } finally { fs.writeFileSync(path.join(T, '.claude/system.json'), keep); } };
     t('pipeline check: complete evidence from the pipeline -> proven', /^PROVEN/.test(cli()), true);
+    t('pipeline check: too few true items -> refused', /REFUSED.*Not enough material/.test(cli({ fewItems: true })), true);
+    t('pipeline check: too few true items with material_waived in the evidence -> proven', /^PROVEN/.test(cli({ fewItems: true, waived: 'only 4 true offerings exist for this business' })), true);
+    t('pipeline check: an empty material_waived does not waive the floor', /REFUSED.*Not enough material/.test(cli({ fewItems: true, waived: '  ' })), true);
     t('pipeline check: a reference with no screenshot on disk -> refused', /REFUSED.*screenshot/.test(cli({ missingShot: true })), true);
     t('pipeline check: too few design skills -> refused', /REFUSED.*design skill/.test(cli({ fewSkills: true })), true);
     t('pipeline check: critic last verdict FAIL -> refused', /REFUSED.*FAIL/.test(cli({ lastFail: true })), true);

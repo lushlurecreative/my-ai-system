@@ -20,7 +20,13 @@ Tools needed:
 (Replace "none" with each tool the task needs, named as in docs/TOOLBOX.md. Each must be "working" there.)
 
 Model (advice; Shaun switches with /model; see docs/MODELS.md):
-- Suggested: sonnet | opus | fable. Why: (one line)
+- (sonnet, opus or fable, because <why, in a few words>. A hook needs a real choice and a reason before the first edit.)
+
+Considered (decide before starting: look through the available skills, plugins, MCP servers, connectors and helpers; docs/TOOLBOX.md and the global library):
+- Skills: (the skills you will use, or "none fit: <why, a full sentence>")
+- Plugins and MCPs: (the ones you will use, or "none fit: <why>")
+- Connectors and helpers: (the ones you will use, or "none fit: <why>")
+(A hook checks this section before the first edit outside docs/, and at DONE it checks that what you named was really used. "(not used: <why>)" after a name records a change of plan. "none fit" is logged for the monthly scout.)
 
 Done means:
 - (checkable statements, one per line, written as "[ ] statement". Tick as "[x] statement" only after verifying it, with its evidence in the Evidence section. Done cannot be claimed while any line is unticked.)

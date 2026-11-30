@@ -1,4 +1,5 @@
 // Proves the guards block what they must and allow what they must. Run: node scripts/test-hooks.mjs
+process.env.AIS_SKIP_CONSIDERED = '1'; // existing tests use many hand-written cards; the Considered tests turn it off for themselves
 delete process.env.CLAUDE_PROJECT_DIR; // the project comes from each test's own input
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import { execSync, spawnSync } from 'node:child_process';
 for (const f of fs.readdirSync(os.tmpdir())) if (/^ais-(stop|agents|reviews)-.*\.count$/.test(f)) fs.rmSync(path.join(os.tmpdir(), f), { force: true }); // leftover counters from an earlier run would skew results
@@ -13,7 +14,7 @@ const edit = (p) => run('scope-guard.mjs', { tool_name: 'Edit', tool_input: { fi
 const bash = (c) => run('scope-guard.mjs', { tool_name: 'Bash', tool_input: { command: c } });
 const pp = (name, ti) => run('protected-paths.mjs', { tool_name: name, tool_input: ti });
 const stop = (msg) => run('done-check.mjs', { last_assistant_message: msg });
-const task = (status, allowed, evidence, verdict, o = {}) => { const tools = o.tools === undefined ? ['none'] : o.tools; fs.writeFileSync(path.join(T, 'docs/TASK.md'), `# Current task\n\nStatus: ${status}\nType: ${o.type || 'BUILD'}\n\nTask:\n- x\n\nAllowed paths:\n${allowed.map((a) => `- ${a}`).join('\n')}\n\n${tools === null ? '' : `Tools needed:\n${tools.map((x) => `- ${x}`).join('\n')}\n\n`}Done means:\n${(o.done || ['[x] y']).map((x) => `- ${x}`).join('\n')}\n\n${o.ledger ? `Scope ledger:\n${o.ledger.map((x) => `- ${x}`).join('\n')}\n\n` : ''}\nEvidence:\n${evidence.map((e) => `- ${e}`).join('\n')}\n\nReviewer verdict:\n- ${verdict}\n`); };
+const task = (status, allowed, evidence, verdict, o = {}) => { const tools = o.tools === undefined ? ['none'] : o.tools; fs.writeFileSync(path.join(T, 'docs/TASK.md'), `# Current task\n\nStatus: ${status}\nType: ${o.type || 'BUILD'}\n\nTask:\n- x\n\nAllowed paths:\n${allowed.map((a) => `- ${a}`).join('\n')}\n\n${tools === null ? '' : `Tools needed:\n${tools.map((x) => `- ${x}`).join('\n')}\n\n`}${o.considered === false ? '' : `Model:\n- ${o.model || 'sonnet, because this is a routine test card'}\n\nConsidered:\n${o.considered || '- Skills: none fit: the built-in tools are enough for this test card\n- Plugins and MCPs: none fit: nothing outside the built-ins is needed here\n- Connectors and helpers: none fit: no connector or helper is needed here'}\n\n`}Done means:\n${(o.done || ['[x] y']).map((x) => `- ${x}`).join('\n')}\n\n${o.ledger ? `Scope ledger:\n${o.ledger.map((x) => `- ${x}`).join('\n')}\n\n` : ''}\nEvidence:\n${evidence.map((e) => `- ${e}`).join('\n')}\n\nReviewer verdict:\n- ${verdict}\n`); };
 // no task
 task('NONE', [], [], ''); t('edit with no task -> deny', decision(edit('src/pages/Home.tsx')), 'deny');
 t('edit docs/NEXT.md with no task -> allow', decision(edit('docs/NEXT.md')), 'allow');
@@ -1071,6 +1072,46 @@ for (const c of ['git -C ~/my-ai-system pull --ff-only', 'git -C ~/my-ai-system 
   const rg = (o) => { try { return designGate(T, path.join(os.tmpdir(), 'ais-design-transcript.jsonl')); } catch { return 'crash'; } };
   t('design gate: with base-first off, a missing Base line is not a reason to refuse', /Base:/.test(String(rg()) ), false);
   fs.writeFileSync(path.join(T, '.claude/system.json'), JSON.stringify(cur) + '\n'); }
+// the Considered section: decisions before starting, and use checked at the end
+{ delete process.env.AIS_SKIP_CONSIDERED;
+  const { consideredUnused } = await import(`${SRC}/.claude/hooks/common.mjs`);
+  const gaps = path.join(T, '.claude/gaps.log'); fs.rmSync(gaps, { force: true });
+  task('ACTIVE', ['src/pages/**'], [], '', { considered: false });
+  t('considered: no Considered section and no model decision -> the first edit is refused', decision(edit('src/pages/Home.tsx')), 'deny');
+  task('ACTIVE', ['src/pages/**'], [], '', { considered: false, model: 'sonnet' });
+  fs.writeFileSync(path.join(T, 'docs/TASK.md'), fs.readFileSync(path.join(T, 'docs/TASK.md'), 'utf8').replace(/Model:\n- sonnet\n\n/, '').replace('Done means:', 'Model:\n- sonnet, because it is routine work on one page\n\nDone means:'));
+  t('considered: a real model line but no Considered block -> refused', /Considered/.test(JSON.stringify(run('scope-guard.mjs', { tool_name: 'Edit', tool_input: { file_path: path.join(T, 'src/pages/Home.tsx') } }))), true);
+  task('ACTIVE', ['src/pages/**'], [], '', { model: 'sonnet' });
+  t('considered: a model name with no reason -> refused', /Model/.test(JSON.stringify(run('scope-guard.mjs', { tool_name: 'Edit', tool_input: { file_path: path.join(T, 'src/pages/Home.tsx') } }))), true);
+  task('ACTIVE', ['src/pages/**'], [], '', { considered: '- Skills: none fit\n- Plugins and MCPs: none fit: nothing outside the built-ins is needed here\n- Connectors and helpers: none fit: no connector or helper is needed here' });
+  t('considered: "none fit" with no reason -> refused', /reason/.test(JSON.stringify(run('scope-guard.mjs', { tool_name: 'Edit', tool_input: { file_path: path.join(T, 'src/pages/Home.tsx') } }))), true);
+  task('ACTIVE', ['src/pages/**'], [], '', { considered: '- Skills: (names of the skills you will use)\n- Plugins and MCPs: none fit: nothing outside the built-ins is needed here\n- Connectors and helpers: none fit: no connector or helper is needed here' });
+  t('considered: a template placeholder is not a decision -> refused', decision(edit('src/pages/Home.tsx')), 'deny');
+  { const tpl = fs.readFileSync(path.join(SRC, 'docs/TASK.md'), 'utf8').replace('Status: NONE', 'Status: ACTIVE').replace('- (files or folders this task may touch, e.g. src/pages/Home.tsx or src/components/pricing/**)', '- src/pages/**');
+    fs.writeFileSync(path.join(T, 'docs/TASK.md'), tpl); t('considered: the untouched card template is refused (placeholders are not decisions)', decision(edit('src/pages/Home.tsx')), 'deny'); }
+  task('ACTIVE', ['src/pages/**'], [], '');
+  t('considered: a complete section with reasons -> the edit is allowed', decision(edit('src/pages/Home.tsx')), 'allow');
+  t('considered: "none fit" lines are logged as gaps for the monthly scout', /skills\t.*\tnone|skills\tx\t/.test(fs.existsSync(gaps) ? fs.readFileSync(gaps, 'utf8') : '') || (fs.existsSync(gaps) && fs.readFileSync(gaps, 'utf8').split('\n').filter(Boolean).length === 3), true);
+  const n1 = fs.readFileSync(gaps, 'utf8').split('\n').filter(Boolean).length; edit('src/pages/Home.tsx'); t('considered: the same gap is not logged twice', fs.readFileSync(gaps, 'utf8').split('\n').filter(Boolean).length, n1);
+  task('ACTIVE', ['docs/**'], [], '', { considered: false });
+  t('considered: a docs-only card needs no Considered section', decision(edit('docs/NEXT.md')), 'allow');
+  task('ACTIVE', ['src/pages/**'], [], '', { considered: false, type: 'ANALYSIS' });
+  t('considered: an ANALYSIS card needs no Considered section', decision(edit('docs/NEXT.md')), 'allow');
+  task('ACTIVE', ['src/pages/**'], [], '', { considered: false });
+  fs.writeFileSync(path.join(T, 'docs/TASK.md'), fs.readFileSync(path.join(T, 'docs/TASK.md'), 'utf8').replace('Type: BUILD', 'Type: BUILD\nDesign edit: small'));
+  t('considered: a small design edit needs no Considered section', decision(edit('src/pages/Home.tsx')), 'allow');
+  { const cur = fs.readFileSync(path.join(T, '.claude/system.json'), 'utf8'); fs.writeFileSync(path.join(T, '.claude/system.json'), JSON.stringify({ ...JSON.parse(cur), considerRequired: false }) + '\n');
+    task('ACTIVE', ['src/pages/**'], [], '', { considered: false }); t('considered: a project can switch the check off with considerRequired: false', decision(edit('src/pages/Home.tsx')), 'allow'); fs.writeFileSync(path.join(T, '.claude/system.json'), cur); }
+  // use at the end
+  const mkTr = (uses) => { const f = path.join(os.tmpdir(), 'ais-considered-' + process.pid + '.jsonl'); fs.writeFileSync(f, uses.map((u, i) => JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'c' + i, name: u.name, input: u.input }] } })).join('\n') + '\n'); return f; };
+  task('ACTIVE', ['src/pages/**'], [], '', { considered: '- Skills: impeccable, taste-skill\n- Plugins and MCPs: none fit: nothing outside the built-ins is needed here\n- Connectors and helpers: scout' });
+  const rd = () => ({ type: 'BUILD', allowed: ['src/pages/**'] });
+  t('considered use: a chosen skill that never ran -> flagged', /impeccable/.test(String(consideredUnused(T, rd(), mkTr([{ name: 'Read', input: { file_path: 'x' } }])))), true);
+  t('considered use: skills and the helper really used -> nothing flagged', consideredUnused(T, rd(), mkTr([{ name: 'Skill', input: { skill: 'impeccable' } }, { name: 'Skill', input: { skill: 'design:taste-skill' } }, { name: 'Agent', input: { subagent_type: 'scout', prompt: 'x' } }])), null);
+  task('ACTIVE', ['src/pages/**'], [], '', { considered: '- Skills: impeccable (not used: the page text was already final)\n- Plugins and MCPs: none fit: nothing outside the built-ins is needed here\n- Connectors and helpers: none fit: no connector or helper is needed here' });
+  t('considered use: "(not used: reason)" on the card is accepted', consideredUnused(T, rd(), mkTr([{ name: 'Read', input: { file_path: 'x' } }])), null);
+  t('considered use: a docs-only card is not checked', consideredUnused(T, { type: 'BUILD', allowed: ['docs/**'] }, mkTr([{ name: 'Read', input: { file_path: 'x' } }])), null);
+  process.env.AIS_SKIP_CONSIDERED = '1'; }
 t('MASTER-CHAT.md exists in the master and is not installed into projects', fs.existsSync(path.join(SRC, 'MASTER-CHAT.md')) && !fs.existsSync(path.join(T, 'MASTER-CHAT.md')), true);
 { const dst = fs.mkdtempSync(path.join(os.tmpdir(), 'ais-inst-')); const other = fs.mkdtempSync(path.join(os.tmpdir(), 'ais-cwd-')); const r = spawnSync('bash', [path.join(path.dirname(new URL(import.meta.url).pathname), '../install.sh'), dst], { cwd: other, encoding: 'utf8' }); t('installer works when run from any folder (not only the master folder)', r.status, 0); t('installer puts the rating images into the project', fs.existsSync(path.join(dst, 'docs/design/anchors/pass-01-daflores.jpg')), true); fs.rmSync(dst, { recursive: true, force: true }); fs.rmSync(other, { recursive: true, force: true }); }
 fs.rmSync(T, { recursive: true, force: true }); console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

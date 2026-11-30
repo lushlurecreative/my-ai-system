@@ -39,6 +39,61 @@ export function taskCardText(root) { let t = ''; try { t = fs.readFileSync(path.
 export const taskTitle = (root) => { const m = taskCardText(root).match(/^Task:\s*\n\s*-\s*(.+)$/m); return (m ? m[1] : '(untitled)').replace(/[\t\n]/g, ' ').slice(0, 120); };
 // Identity of the current task card: its title, type and Done means lines (ticks ignored). A new card gets a new identity, so per-task counts (reviews) start again; ticking boxes or adding evidence does not change it.
 export function cardId(root) { const t = taskCardText(root); const dm = (t.match(/^Done means:\s*\n((?:[ \t]*-.*\n?)*)/m) || [, ''])[1].split('\n').map((l) => l.replace(/^\s*-\s*(\[[ xX]\]\s*)?/, '').trim()).filter(Boolean).join('|'); const ty = (t.match(/^Type:\s*(\w+)/m) || [])[1] || 'BUILD'; return crypto.createHash('sha1').update(`${taskTitle(root)}\n${ty}\n${dm}`).digest('hex').slice(0, 10); }
+// Decisions made before starting (Shaun, 2026-11-30). The card names the model with a reason and, for skills, plugins/MCPs and connectors/helpers, either what will be used or "none fit: <why>". A hook checks the card at the first edit outside docs/ and, at DONE, that what was chosen was really used. "none fit" is logged in .claude/gaps.log for the monthly scout (docs/SCOUT.md).
+export function readConsidered(root) {
+  const t = taskCardText(root); const clean = (v) => String(v || '').replace(/\s+/g, ' ').trim();
+  const modelHead = (t.match(/^Model[^\n:]*:[ \t]*([^\n]*)$/m) || [])[1] || ''; const modelNext = (t.match(/^Model[^\n:]*:[^\n]*\n((?:[ \t]*-.*\n?)*)/m) || [])[1] || '';
+  const block = (t.match(/^Considered[^\n:]*:[ \t]*\n((?:[ \t]*-.*\n?)*)/m) || [])[1] || '';
+  const lines = block.split('\n').map((l) => l.replace(/^\s*-\s*/, '').trim()).filter(Boolean);
+  const get = (re) => { const l = lines.find((x) => re.test(x)); return l ? clean(l.replace(/^[^:]*:\s*/, '')) : null; };
+  return { model: clean(modelHead + ' ' + String(modelNext).replace(/^\s*-\s*/, '')), hasBlock: lines.length > 0, skills: get(/^skills?\b/i), tools: get(/^(?:plugins?|mcps?|tools|extensions?)\b/i), helpers: get(/^(?:connectors?|helpers?|agents?)\b/i) };
+}
+// -> { unfilled, none, reason, items: [{ name, notUsed }] }
+export function parseChoice(v) {
+  if (v === null || v === undefined) return { unfilled: true, none: false, reason: '', items: [] };
+  const s = String(v).trim(); if (!s || /^\(/.test(s)) return { unfilled: true, none: false, reason: '', items: [] };
+  const m = s.match(/^none(?:\s+fit)?\s*[:\-,]?\s*(.*)$/i); if (m) return { unfilled: false, none: true, reason: m[1].trim(), items: [] };
+  const items = s.split(/,(?![^()]*\))/).map((x) => x.trim()).filter(Boolean).map((x) => { const n = x.match(/^(.*?)\s*\(\s*not used\s*:\s*([^)]{8,})\)\s*$/i); return n ? { name: n[1].trim(), notUsed: true } : { name: x.replace(/\s*\([^)]*\)\s*$/, '').trim(), notUsed: false }; });
+  return { unfilled: false, none: false, reason: '', items };
+}
+export function consideredExempt(root, t) {
+  if (system(root).considerRequired === false || process.env.AIS_SKIP_CONSIDERED === '1') return true; // the env switch is for the hook tests only; the builder cannot set a hook's environment
+  if (t.type === 'ANALYSIS') return true;
+  if (/^Design edit:\s*small/mi.test(taskCardText(root))) return true;
+  const al = (t.allowed || []); return al.length > 0 && al.every((g) => /^(docs|\.claude)\//.test(String(g).replace(/^\.\//, '')));
+}
+const MODEL_NAME = /\b(sonnet|opus|fable|haiku)\b/i;
+export function consideredProblem(root, t) {
+  if (consideredExempt(root, t)) return null;
+  const c = readConsidered(root);
+  if (!MODEL_NAME.test(c.model) || /^\(/.test(c.model) || /sonnet\s*\|\s*opus|\(one line\)/i.test(c.model) || c.model.length < 30) return 'docs/TASK.md needs a real "Model:" decision before work starts: name sonnet, opus or fable and say why in a few words (for example "Model: opus, because this changes how pages are judged"). Check docs/MODELS.md. Shaun switches the model with /model; say so in one line if a different one would fit better.';
+  if (!c.hasBlock) return 'docs/TASK.md needs a "Considered:" section before work starts. Look through the skills, plugins, MCP servers and connectors that are available (docs/TOOLBOX.md and the global library) and write three lines under "Considered:": "- Skills: <the ones you will use>", "- Plugins and MCPs: <the ones you will use>", "- Connectors and helpers: <the ones you will use>". Where nothing fits write "none fit: <why, a full sentence>"; that is logged so a fitting one can be found or built.';
+  for (const [label, v] of [['Skills', c.skills], ['Plugins and MCPs', c.tools], ['Connectors and helpers', c.helpers]]) {
+    const p = parseChoice(v);
+    if (p.unfilled) return `The "Considered:" section in docs/TASK.md has no real "${label}" line. Name what you will use, or write "none fit: <why>".`;
+    if (p.none && p.reason.length < 15) return `Under "Considered:", "${label}" says none fit but gives no reason. Write "none fit: <a full sentence saying what you looked at and why it does not fit>".`;
+  }
+  return null;
+}
+// the "none fit" lines are the library's gaps: one line each in .claude/gaps.log (a hook writes it, once per task and line)
+export function logGaps(root, t) {
+  try {
+    if (consideredExempt(root, t)) return; const c = readConsidered(root); const title = taskTitle(root); const f = path.join(root, '.claude/gaps.log'); let old = ''; try { old = fs.readFileSync(f, 'utf8'); } catch { /* new */ }
+    const add = []; for (const [label, v] of [['skills', c.skills], ['plugins-and-mcps', c.tools], ['connectors-and-helpers', c.helpers]]) { const p = parseChoice(v); if (p.none) { const line = `${new Date().toISOString().slice(0, 10)}\t${label}\t${title}\t${p.reason}`; if (!old.includes(`\t${label}\t${title}\t`)) add.push(line); } }
+    if (add.length) { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.appendFileSync(f, add.join('\n') + '\n'); }
+  } catch { /* a missing log never blocks work */ }
+}
+// at DONE: whatever the card says it would use must really have been used in the session (the session record is written by the harness, not by the builder)
+export function consideredUnused(root, t, transcriptPath) {
+  if (!transcriptPath || consideredExempt(root, t)) return null;
+  const c = readConsidered(root); const uses = [];
+  try { for (const l of transcriptLines(transcriptPath, ['"tool_use"'], 32 * 1024 * 1024)) { try { const d = JSON.parse(l); if (d.type !== 'assistant' || !Array.isArray(d.message?.content)) continue; for (const b of d.message.content) if (b.type === 'tool_use') uses.push({ name: String(b.name || ''), input: JSON.stringify(b.input || {}).toLowerCase() }); } catch { /* skip */ } } } catch { return null; }
+  if (!uses.length) return null;
+  const norm = (x) => String(x).toLowerCase().replace(/[^a-z0-9]+/g, '');
+  const used = (name, kind) => { const n = norm(name); if (!n) return true; return uses.some((u) => { if (kind === 'skills') return u.name === 'Skill' && norm(u.input).includes(n); if (kind === 'helpers') return (/^(Agent|Task)$/.test(u.name) && norm(u.input).includes(n)) || norm(u.name).includes(n); return norm(u.name).includes(n) || (u.name === 'Bash' && norm(u.input).includes(n)); }); };
+  const missing = []; for (const [label, kind, v] of [['Skills', 'skills', c.skills], ['Plugins and MCPs', 'tools', c.tools], ['Connectors and helpers', 'helpers', c.helpers]]) { for (const it of parseChoice(v).items) if (!it.notUsed && !used(it.name, kind)) missing.push(`${it.name} (${label.toLowerCase()})`); }
+  return missing.length ? `The card says you would use ${missing.slice(0, 5).join(', ')}, but this session never used ${missing.length > 1 ? 'them' : 'it'}. Use ${missing.length > 1 ? 'them' : 'it'} for the work, or change the card to "<name> (not used: <why>)" so the reason is on record.` : null;
+}
 // An ACTIVE card that names the word or file counts as the approval for a connector message about it.
 export function cardMentions(root, token, statuses = ['ACTIVE']) { if (!statuses.includes(readTask(root).status)) return false; const esc = String(token).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); return new RegExp(`(?<![A-Za-z0-9])${esc}(?![A-Za-z0-9])`, 'i').test(taskCardText(root)); }
 // One append-only line per protected-file edit the task card allowed: time, file, task. Only a hook writes it.

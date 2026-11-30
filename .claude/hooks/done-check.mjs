@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Stop hook. (1) Ends by announcing work -> block (max 2 in a row per reason). (2) Claims done but TASK.md lacks Evidence or Reviewer PASS, or the reviewer agent never ran this session -> block once.
 // (1b) Asks permission to continue mid-task -> block. (1c) Claims done with unticked Done means, or an ANALYSIS with an open Scope ledger -> block. (3) TASK is DONE with a reviewer PASS: autopilot off needs a numbered list of every NEXT item that can start now plus "which numbers"; autopilot on needs the next task started, not a question. Fails open.
-import fs from 'node:fs'; import crypto from 'node:crypto'; import { designGate } from './design-gate.mjs'; import { verdictOk, reviewNeeded, tickClock, readClock, writeClock, transcriptLines } from './common.mjs'; import os from 'node:os'; import path from 'node:path';
+import fs from 'node:fs'; import crypto from 'node:crypto'; import { designGate } from './design-gate.mjs'; import { consideredUnused, verdictOk, reviewNeeded, tickClock, readClock, writeClock, transcriptLines } from './common.mjs'; import os from 'node:os'; import path from 'node:path';
 import { readTask, system, discussionOn, readGoAll, projectRoot, taskTitle } from './common.mjs';
 const NEEDS_SHAUN = /\bShaun(?:'s)?\b[^|]{0,60}\b(?:action|login|logins|decision|decides|decide|spend|approval|authoriz\w+|unlock|setup|set up|sign-in|only|led)\b|\bneeds? (?:Shaun|your)\b|\b(?:logins?|credentials?|rotate|spend|admin sign-in)\b|\bseparately authorized\b|\bparked\b|\byou(?:r|'ll|'d)?\b|\btype "yes|\bsay (?:when|anything)\b/i;
 export function startableItems(root) {
@@ -156,6 +156,7 @@ export function judge(message, root, transcriptPath) {
     if (t.type === 'DESIGN') { const g = designGate(root, transcriptPath); if (g) return `This is a DESIGN task and the design work is not proven yet. ${g}`; }
     if (t.type === 'ANALYSIS' && t.ledgerTotal === 0) return 'This is an ANALYSIS task but docs/TASK.md has no "Scope ledger". List every page, file or area in scope as "[ ]" lines, cover each, tick it with evidence (or tick it as "out of scope: reason"), then claim done.';
     if (t.type === 'ANALYSIS' && t.ledgerTicked < t.ledgerTotal) return `${t.ledgerTotal - t.ledgerTicked} of ${t.ledgerTotal} Scope ledger items are not covered. Cover each one and tick it with evidence, or tick it as "out of scope: reason". Do not call the analysis done while any item is open.`;
+    { const cu = consideredUnused(root, t, transcriptPath); if (cu) return cu; }
     if (!verdictOk(root, t)) return `TASK.md has no "Reviewer verdict: PASS". Launch ${reviewNeeded(root) === 'full' ? 'the reviewer (subagent_type reviewer; this change touches money, logins, protected files or security)' : 'the cheaper reviewer (subagent_type reviewer-light)'} once, fix every blocker it lists, log its minors in docs/NEXT.md, record its verdict in TASK.md, then finish. Analysis and docs-only work needs no reviewer: write "Reviewer verdict: NOT REQUIRED (docs only)".`;
     if (transcriptPath && reviewNeeded(root) !== 'none' && !reviewerRan(transcriptPath)) return 'TASK.md says the reviewer passed, but no reviewer agent ran in this session. Run it now and record the real verdict.';
   }

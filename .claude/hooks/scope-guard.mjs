@@ -4,7 +4,7 @@ import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'
 import { lists, SELF, SELF_DIRS } from './protected-list.mjs';
 import { isOverridden, unlockHint } from './override.mjs';
 import { designGate } from './design-gate.mjs';
-import { deny, rel, readTask, readToolbox, readApprovals, readGo, readGoAll, consumeGo, cardCovers, logProtectedEdit, goRequired, system, globRe, discussionOn, verdictOk, tickClock, taskCardText, quiet, stripInertHeredocs, masterPathOf, projectRoot } from './common.mjs';
+import { consideredProblem, logGaps, deny, rel, readTask, readToolbox, readApprovals, readGo, readGoAll, consumeGo, cardCovers, logProtectedEdit, goRequired, system, globRe, discussionOn, verdictOk, tickClock, taskCardText, quiet, stripInertHeredocs, masterPathOf, projectRoot } from './common.mjs';
 const REPORT_FILE = /(report|evidence|validation|diagnos|audit|acceptance|summary|findings|export|analysis)/i;
 const ALWAYS_OK = [/^docs\/(TASK|NEXT|PROJECT|TOOLBOX|SUBGOALS|RULINGS|FIXED|ASKS)\.md$/, /^docs\/notes\//, /^docs\/design\//];
 // A shortcut (symlink) in the project can point at a protected file, a system file or a folder outside the project. The check runs on the path as given AND on where it really lands; either one failing refuses the edit.
@@ -41,6 +41,7 @@ function checkEditCore(root, filePath, ctx) {
   if (t.status !== 'ACTIVE') return deny(`No ACTIVE task in docs/TASK.md (status ${t.status}). Write the task there first (one task, questions, allowed paths, done-means), get Shaun's answers, set Status: ACTIVE, then edit code.`);
   if (t.type === 'ANALYSIS' && !r.startsWith('docs/')) return deny(`This is an ANALYSIS task. Analysis looks and reports; it changes only docs/ (findings go in docs/NEXT.md). ${r} is not in docs/. Record it as a finding instead.`);
   if (t.type !== 'ANALYSIS') { const tb = checkTools(root, t); if (tb) return tb; }
+  { const cp = consideredProblem(root, t); if (cp) return deny(cp); logGaps(root, t); }
   if (!t.allowed.some((g) => globRe(g).test(r))) return deny(`${r} is outside this task's Allowed paths. If it needs work, add one line under "Parked ideas" in docs/NEXT.md and continue the task. If it IS part of the task, add the path under "Allowed paths:" in TASK.md and say so to Shaun.`);
   return null;
 }

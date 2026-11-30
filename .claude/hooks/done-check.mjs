@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Stop hook. (1) Ends by announcing work -> block (max 2 in a row per reason). (2) Claims done but TASK.md lacks Evidence or Reviewer PASS, or the reviewer agent never ran this session -> block once.
 // (1b) Asks permission to continue mid-task -> block. (1c) Claims done with unticked Done means, or an ANALYSIS with an open Scope ledger -> block. (3) TASK is DONE with a reviewer PASS: autopilot off needs a numbered list of every NEXT item that can start now plus "which numbers"; autopilot on needs the next task started, not a question. Fails open.
-import fs from 'node:fs'; import crypto from 'node:crypto'; import { designGate } from './design-gate.mjs'; import { consideredUnused, verdictOk, reviewNeeded, tickClock, readClock, writeClock, transcriptLines } from './common.mjs'; import os from 'node:os'; import path from 'node:path';
+import fs from 'node:fs'; import crypto from 'node:crypto'; import { designGate } from './design-gate.mjs'; import { libraryQuestionSkipped, consideredUnused, verdictOk, reviewNeeded, tickClock, readClock, writeClock, transcriptLines } from './common.mjs'; import os from 'node:os'; import path from 'node:path';
 import { readTask, system, discussionOn, readGoAll, projectRoot, taskTitle } from './common.mjs';
 const NEEDS_SHAUN = /\bShaun(?:'s)?\b[^|]{0,60}\b(?:action|login|logins|decision|decides|decide|spend|approval|authoriz\w+|unlock|setup|set up|sign-in|only|led)\b|\bneeds? (?:Shaun|your)\b|\b(?:logins?|credentials?|rotate|spend|admin sign-in)\b|\bseparately authorized\b|\bparked\b|\byou(?:r|'ll|'d)?\b|\btype "yes|\bsay (?:when|anything)\b/i;
 export function startableItems(root) {
@@ -131,6 +131,13 @@ export function tooLong(text, transcriptPath, root) {
   const sec = askSection(text); const body = (sec ? text.slice(0, sec.from) + ' ' + text.slice(sec.to) : text).replace(/```[\s\S]*?```/g, ' ').trim();
   return body.split(/\s+/).filter(Boolean).length > 140 ? 'This report is too long. Shaun reads results, not narration, and does not read long blocks. Give the result in at most three short lines (what is done, what is live, what failed), and put anything he must decide in the "What I need from you" section. Cut everything else; the detail is in docs/FIXED.md and the task card.' : null;
 }
+// A report that says a page or site is live, ready or fixed must carry its real address: Shaun opens pages, he does not read descriptions or screenshots.
+const PAGE_CLAIM = /\b(?:site|page|sitio|p\u00e1gina|preview|landing)\b[^.\n]{0,60}\b(?:is|are|was|now|already)?\s*(?:live|published|deployed|ready|up|rebuilt|replaced|fixed|working)\b/i;
+export function pageLinkMissing(text, root) {
+  if (!PAGE_CLAIM.test(text) || /https?:\/\/\S+/i.test(text) || discussionOn(root)) return null;
+  const st = readTask(root).status; if (st !== 'ACTIVE' && st !== 'DONE') return null;
+  return 'Your reply says a page or site is live, ready or fixed but gives no address. Give Shaun the real clickable link to the page (not a description, a file path or a screenshot) so he can open it.';
+}
 export function judge(message, root, transcriptPath) {
   const text = String(message || '').replace(/[‘’]/g, "'").trim(); if (!text) return null;
   const jh = jargonHits(text); if (jh.length >= 3 && !(transcriptPath && ASKED_ABOUT_CODE.test(lastUserText(transcriptPath)))) return `Your reply talks in file names and system terms (${jh.slice(0, 4).join(', ')}). Shaun does not read those and does not edit files. Rewrite it in plain English: the problem in one sentence, what you recommend, the exact text to paste and where (inside a code block), and the one thing he must do. No reasons unless he asked. Any pasting goes in a chat box; never ask him to open or edit a file.`;
@@ -139,6 +146,8 @@ export function judge(message, root, transcriptPath) {
   { const sn = systemNote(text); if (sn) return sn; }
   { const nn = noiseNumbers(text, transcriptPath); if (nn) return nn; }
   { const rb = referBack(text); if (rb) return rb; }
+  { const lq = transcriptPath && libraryQuestionSkipped(root, lastUserText(transcriptPath), transcriptPath); if (lq) return lq; }
+  { const pl = pageLinkMissing(text, root); if (pl) return pl; }
   { const tl = tooLong(text, transcriptPath, root); if (tl) return tl; }
   const last = text.slice(-700).split(/\n\s*\n/).filter((p) => /[a-z]/i.test(p)).pop() || text.slice(-700);
   const spoken = last.replace(/"[^"\n]*"|`[^`\n]*`/g, ' ');

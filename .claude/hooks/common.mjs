@@ -108,6 +108,31 @@ export function librarySearchProof(root, t, transcriptPath) {
   if (!any || ran) return null;
   return 'Search the whole library before you start, not only what is loaded in this chat. Run: node ~/my-ai-system/scripts/find-in-library.mjs "<the job in a few keywords>" (add --type skill, agent, plugin or repo to narrow it). Then name what fits in the Considered section of docs/TASK.md, or write "none fit: <why>". If a skill you want is only in the library, ask Shaun "Install <name>? It does <what>." and, after he types "yes, install <name>", run node ~/my-ai-system/scripts/install-library-item.mjs <name>.';
 }
+// The model this chat is really running, read from the session record (the harness writes it; helpers on other models are ignored).
+export function runningModel(transcriptPath) {
+  try { const ls = transcriptLines(transcriptPath, ['"model"'], 8 * 1024 * 1024); for (let i = ls.length - 1; i >= 0; i--) { try { const d = JSON.parse(ls[i]); if (d.type !== 'assistant' || d.isSidechain) continue; const n = (String(d.message?.model || '').match(/\b(sonnet|opus|fable|haiku)\b/i) || [])[1]; if (n) return n.toLowerCase(); } catch { /* skip */ } } } catch { /* none */ }
+  return null;
+}
+// The card names a model; the chat must be on it. Only Shaun switches models (/model), so a mismatch is said to him in one line, or the card is changed to what is really running, with the reason.
+export function modelProblem(root, t, transcriptPath) {
+  if (!transcriptPath || consideredExempt(root, t) || system(root).checkModel === false) return null;
+  const want = (readConsidered(root).model.match(MODEL_NAME) || [])[1]; const run = runningModel(transcriptPath);
+  if (!want || !run || want.toLowerCase() === run) return null;
+  return `The card chooses ${want.toLowerCase()} but this chat is running ${run}. Only Shaun switches models. If ${want.toLowerCase()} is really needed, tell him in one line ("This job needs ${want.toLowerCase()}; please switch with /model ${want.toLowerCase()}.") and stop at that line. If ${run} is enough, change the card's Model line to ${run} and say why in a few words.`;
+}
+// Did the assistant run the library search since Shaun's last message? (used when he asks "do we have a tool for X?")
+export function ranSearchSinceLastUser(transcriptPath) {
+  let found = false;
+  try { for (const l of transcriptLines(transcriptPath, ['"type":"user"', '"type":"assistant"'], 16 * 1024 * 1024)) { try { const d = JSON.parse(l); if (d.type === 'user' && d.message?.role === 'user') { const c = d.message.content; const txt = typeof c === 'string' ? c : Array.isArray(c) ? c.filter((b) => b.type === 'text').map((b) => b.text).join('') : ''; if (txt.trim()) found = false; } else if (d.type === 'assistant' && Array.isArray(d.message?.content)) { for (const b of d.message.content) if (b.type === 'tool_use' && b.name === 'Bash' && /find-in-library\.mjs/.test(String(b.input?.command || ''))) found = true; } } catch { /* skip */ } } } catch { return true; }
+  return found;
+}
+const ASKS_TOOLS = /\b(?:do|did|does|can|could)\s+(?:we|you|i)\s+(?:have|got|use)\b|\b(?:is|are)\s+there\s+(?:a|an|any)\b|\bwhat\s+(?:skills?|tools?|plugins?|mcps?)\b|\bany\s+(?:skills?|tools?|plugins?)\b/i;
+const TOOL_WORDS = /\b(?:skills?|tools?|plugins?|mcps?|connectors?|library|repos?)\b/i;
+export function libraryQuestionSkipped(root, userText, transcriptPath) {
+  if (!transcriptPath || !ASKS_TOOLS.test(String(userText)) || !TOOL_WORDS.test(String(userText)) || system(root).requireLibrarySearch === false || !libraryDir(root)) return null;
+  if (ranSearchSinceLastUser(transcriptPath)) return null;
+  return 'Shaun asked whether a skill, tool, plugin or repo exists. Do not answer from what is loaded in this chat. Run node ~/my-ai-system/scripts/find-in-library.mjs "<what he asked about>" and answer from its result (name what exists and whether it is installed, or say nothing fits).';
+}
 // An ACTIVE card that names the word or file counts as the approval for a connector message about it.
 export function cardMentions(root, token, statuses = ['ACTIVE']) { if (!statuses.includes(readTask(root).status)) return false; const esc = String(token).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); return new RegExp(`(?<![A-Za-z0-9])${esc}(?![A-Za-z0-9])`, 'i').test(taskCardText(root)); }
 // One append-only line per protected-file edit the task card allowed: time, file, task. Only a hook writes it.

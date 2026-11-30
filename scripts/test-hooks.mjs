@@ -1183,6 +1183,51 @@ for (const c of ['git -C ~/my-ai-system pull --ff-only', 'git -C ~/my-ai-system 
   t('search proof: the master chat default library path does not exist here, so no proof is demanded', decision(editTp(tr(['ls docs']))), 'allow');
   fs.rmSync(LIBT, { recursive: true, force: true }); fs.rmSync(CACHE, { recursive: true, force: true });
   process.env.AIS_SKIP_CONSIDERED = '1'; }
+// media connectors and scripts, the model on the card vs the model running, "do we have X?" answered from the library, and page links
+{ delete process.env.AIS_SKIP_CONSIDERED;
+  const mcp = (name, ti) => run('scope-guard.mjs', { tool_name: name, tool_input: ti || {} });
+  task('ACTIVE', ['src/pages/**'], [], '', { considered: false });
+  t('media tool: an image-generation connector without a decided card -> deny', decision(mcp('mcp__Buzzy__generate_image', { prompt: 'x' })), 'deny');
+  t('media tool: a video-generation connector without a decided card -> deny', decision(mcp('mcp__Buzzy__generate_video', {})), 'deny');
+  t('media tool: Composio running an image-generation slug without a decided card -> deny', decision(mcp('mcp__Composito__COMPOSIO_MULTI_EXECUTE_TOOL', { tools: [{ tool_slug: 'GEMINI_GENERATE_IMAGE', arguments: {} }] })), 'deny');
+  t('media tool: Composio running a mail slug is not a media tool -> allow', decision(mcp('mcp__Composito__COMPOSIO_MULTI_EXECUTE_TOOL', { tools: [{ tool_slug: 'GMAIL_FETCH_EMAILS' }] })), 'allow');
+  t('media tool: listing models is not generation -> allow', decision(mcp('mcp__Buzzy__list_model', {})), 'allow');
+  task('NONE', [], [], '', { considered: false }); t('media tool: no active card -> deny', decision(mcp('mcp__Buzzy__generate_audio', {})), 'deny');
+  task('ACTIVE', ['src/pages/**'], [], ''); t('media tool: a complete card -> allow', decision(mcp('mcp__Buzzy__generate_image', { prompt: 'x' })), 'allow');
+  // a script that runs media tools counts as a media command
+  fs.mkdirSync(path.join(T, 'tools'), { recursive: true }); fs.writeFileSync(path.join(T, 'tools/make-clip.sh'), '#!/bin/bash\nffmpeg -i a.mp4 b.mp4\n'); fs.writeFileSync(path.join(T, 'tools/plain.sh'), '#!/bin/bash\necho hi\n'); fs.writeFileSync(path.join(T, 'tools/photo-check.py'), 'from PIL import Image\n');
+  task('ACTIVE', ['src/pages/**'], [], '', { considered: false });
+  t('media script: a script that runs ffmpeg without a decided card -> deny', decision(bash('bash tools/make-clip.sh')), 'deny');
+  t('media script: a plain script is fine', decision(bash('bash tools/plain.sh')), 'allow');
+  t('media script: the photo measuring tool is not media generation', decision(bash('python3 tools/photo-check.py')), 'allow');
+  task('ACTIVE', ['src/pages/**'], [], ''); t('media script: a complete card -> the ffmpeg script is allowed', decision(bash('bash tools/make-clip.sh')), 'allow');
+  // the model on the card vs the model running
+  const trm = (lines) => { const f = path.join(os.tmpdir(), 'ais-model-' + process.pid + '.jsonl'); fs.writeFileSync(f, lines.map((l) => JSON.stringify(l)).join('\n') + '\n'); return f; };
+  const asst = (model, extra = {}) => ({ type: 'assistant', ...extra, message: { model, content: [{ type: 'text', text: 'x' }] } });
+  const editM = (f) => run('scope-guard.mjs', { tool_name: 'Edit', tool_input: { file_path: path.join(T, 'src/pages/Home.tsx') }, transcript_path: f });
+  task('ACTIVE', ['src/pages/**'], [], '', { model: 'opus, because this changes how pages are judged' });
+  t('model check: the card says opus but the chat runs sonnet -> deny', decision(editM(trm([asst('claude-sonnet-5-5')]))), 'deny');
+  t('model check: the card says opus and the chat runs opus -> allow', decision(editM(trm([asst('claude-opus-5-5')]))), 'allow');
+  t('model check: a helper on another model does not count', decision(editM(trm([asst('claude-opus-5-5'), asst('claude-haiku-5-5', { isSidechain: true })]))), 'allow');
+  t('model check: no model in the session record -> not blocked', decision(editM(trm([{ type: 'assistant', message: { content: [{ type: 'text', text: 'x' }] } }]))), 'allow');
+  { const sj = JSON.parse(fs.readFileSync(path.join(T, '.claude/system.json'), 'utf8')); fs.writeFileSync(path.join(T, '.claude/system.json'), JSON.stringify({ ...sj, checkModel: false })); t('model check: a project can switch it off with checkModel: false', decision(editM(trm([asst('claude-sonnet-5-5')]))), 'allow'); fs.writeFileSync(path.join(T, '.claude/system.json'), JSON.stringify(sj)); }
+  // "do we have X?" must be answered from the library search
+  const LIB2 = fs.mkdtempSync(path.join(os.tmpdir(), 'ais-lib2-')); { const sj = JSON.parse(fs.readFileSync(path.join(T, '.claude/system.json'), 'utf8')); fs.writeFileSync(path.join(T, '.claude/system.json'), JSON.stringify({ ...sj, globalLibrary: LIB2 })); }
+  const userMsg = (text) => ({ type: 'user', message: { role: 'user', content: text } }); const bashUse = (command) => ({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'b1', name: 'Bash', input: { command } }] } });
+  const stopT = (msg, f) => run('done-check.mjs', { last_assistant_message: msg, transcript_path: f });
+  task('NONE', [], [], '');
+  t('library question: "do we have a skill for video?" answered with no search -> block', /find-in-library/.test(JSON.stringify(stopT('No, we do not have a video skill.', trm([userMsg('do we have a skill for video?'), asst('claude-sonnet-5-5')])))), true);
+  t('library question: answered after the search ran -> not blocked for that', /find-in-library/.test(JSON.stringify(stopT('Yes, video-edit is in the library and installed.', trm([userMsg('do we have a skill for video?'), bashUse('node ~/my-ai-system/scripts/find-in-library.mjs "video"'), asst('claude-sonnet-5-5')])))), false);
+  t('library question: an ordinary question is not affected', /find-in-library/.test(JSON.stringify(stopT('It is blue.', trm([userMsg('what colour is the button?'), asst('claude-sonnet-5-5')])))), false);
+  t('library question: a search from an earlier question does not count', /find-in-library/.test(JSON.stringify(stopT('No.', trm([userMsg('find a video skill'), bashUse('node ~/my-ai-system/scripts/find-in-library.mjs "video"'), userMsg('and is there a plugin for maps?'), asst('claude-sonnet-5-5')])))), true);
+  { const sj = JSON.parse(fs.readFileSync(path.join(T, '.claude/system.json'), 'utf8')); delete sj.globalLibrary; fs.writeFileSync(path.join(T, '.claude/system.json'), JSON.stringify({ ...sj, globalLibrary: path.join(LIB2, 'nope') })); t('library question: library not visible (cloud) -> not blocked', /find-in-library/.test(JSON.stringify(stopT('No.', trm([userMsg('do we have a skill for video?'), asst('claude-sonnet-5-5')])))), false); }
+  // page links
+  task('ACTIVE', ['src/pages/**'], [], '');
+  t('page link: "the site is live" with no address -> block', /real clickable link/.test(JSON.stringify(stop('The Casa Alba site is live and the fix is in place.'))), true);
+  t('page link: with the address -> not blocked for that', /real clickable link/.test(JSON.stringify(stop('The Casa Alba site is live: https://casa-alba.sitelaunchpros.com'))), false);
+  task('NONE', [], [], ''); t('page link: no active task -> not blocked for that', /real clickable link/.test(JSON.stringify(stop('The site is live.'))), false);
+  fs.rmSync(LIB2, { recursive: true, force: true });
+  process.env.AIS_SKIP_CONSIDERED = '1'; }
 t('MASTER-CHAT.md exists in the master and is not installed into projects', fs.existsSync(path.join(SRC, 'MASTER-CHAT.md')) && !fs.existsSync(path.join(T, 'MASTER-CHAT.md')), true);
 { const dst = fs.mkdtempSync(path.join(os.tmpdir(), 'ais-inst-')); const other = fs.mkdtempSync(path.join(os.tmpdir(), 'ais-cwd-')); const r = spawnSync('bash', [path.join(path.dirname(new URL(import.meta.url).pathname), '../install.sh'), dst], { cwd: other, encoding: 'utf8' }); t('installer works when run from any folder (not only the master folder)', r.status, 0); t('installer puts the rating images into the project', fs.existsSync(path.join(dst, 'docs/design/anchors/pass-01-daflores.jpg')), true); fs.rmSync(dst, { recursive: true, force: true }); fs.rmSync(other, { recursive: true, force: true }); }
 fs.rmSync(T, { recursive: true, force: true }); console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

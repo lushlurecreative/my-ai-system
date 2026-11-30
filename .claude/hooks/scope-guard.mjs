@@ -4,7 +4,7 @@ import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'
 import { lists, SELF, SELF_DIRS } from './protected-list.mjs';
 import { isOverridden, unlockHint } from './override.mjs';
 import { designGate } from './design-gate.mjs';
-import { consideredProblem, logGaps, librarySearchProof, modelProblem, deny, rel, readTask, readToolbox, readApprovals, readGo, readGoAll, consumeGo, cardCovers, logProtectedEdit, goRequired, system, globRe, discussionOn, verdictOk, tickClock, taskCardText, quiet, stripInertHeredocs, masterPathOf, projectRoot } from './common.mjs';
+import { freshStartProblem, consideredProblem, logGaps, librarySearchProof, modelProblem, deny, rel, readTask, readToolbox, readApprovals, readGo, readGoAll, consumeGo, cardCovers, logProtectedEdit, goRequired, system, globRe, discussionOn, verdictOk, tickClock, taskCardText, quiet, stripInertHeredocs, masterPathOf, projectRoot } from './common.mjs';
 const REPORT_FILE = /(report|evidence|validation|diagnos|audit|acceptance|summary|findings|export|analysis)/i;
 const ALWAYS_OK = [/^docs\/(TASK|NEXT|PROJECT|TOOLBOX|SUBGOALS|RULINGS|FIXED|ASKS)\.md$/, /^docs\/notes\//, /^docs\/design\//];
 // A shortcut (symlink) in the project can point at a protected file, a system file or a folder outside the project. The check runs on the path as given AND on where it really lands; either one failing refuses the edit.
@@ -197,6 +197,7 @@ const MEDIA_CMD = /(?:^|[;&|(\n]\s*|\b(?:sudo|npx|xargs|time|nice)\s+)(?:ffmpeg|
 export function checkBash(root, cmd, transcriptPath) {
   const c = String(cmd || '');
   { const b = checkBrowser(c); if (b) return b; }
+  { const fp = freshStartProblem(root, c); if (fp) return deny(fp); }
   // the approved install helper: exactly "node <path>/scripts/install-library-item.mjs <name>" and only for a name Shaun approved in chat ("yes, install <name>")
   { const m = c.match(/^\s*node\s+(?:~|\$HOME|\/[\w.\/-]*)\/(?:[\w.-]+\/)*scripts\/install-library-item\.mjs\s+["']?([A-Za-z0-9][\w.-]{0,79})["']?(?:\s+--library\s+\S+)?\s*$/);
     if (m) return readApprovals(root).includes(m[1].toLowerCase()) ? null : deny(`"${m[1]}" is not approved yet. Ask Shaun in one line ("Install ${m[1]}? It does <what it does>.") and wait for him to type: yes, install ${m[1]}. Then run the same command again.`); }

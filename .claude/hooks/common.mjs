@@ -98,6 +98,18 @@ export function consideredUnused(root, t, transcriptPath) {
   const missing = []; for (const [label, kind, v] of [['Skills', 'skills', c.skills], ['Plugins and MCPs', 'tools', c.tools], ['Connectors and helpers', 'helpers', c.helpers], ['Repos and scripts', 'repos', c.repos]]) { for (const it of parseChoice(v).items) if (!it.notUsed && !used(it.name, kind)) missing.push(`${it.name} (${label.toLowerCase()})`); }
   return missing.length ? `The card says you would use ${missing.slice(0, 5).join(', ')}, but this session never used ${missing.length > 1 ? 'them' : 'it'}. Use ${missing.length > 1 ? 'them' : 'it'} for the work, or change the card to "<name> (not used: <why>)" so the reason is on record.` : null;
 }
+// Saved work is kept (Shaun, 2026-11-30): a rebuild starts from what is already saved (research, items, photos, references, the page that passed) and reruns only the stage that is wrong. Forcing fresh research or deleting saved work needs "Fresh start: yes, <what is missing or wrong>" on the card.
+const FRESH_FLAGS = ['--refresh-research', '--fresh', '--no-reuse', '--no-resume', '--rerun-all', '--from-scratch', '--force-research'];
+const SAVED_DIR = /(?:^|\/)(?:dossiers?|materials|refs-cache|designs|passed)(?:\/|$)|PASSED\.json/;
+export function freshStartProblem(root, cmd) {
+  const sys = system(root); if (sys.freshStartCheck === false) return null;
+  const c = quiet(cmd); const flags = (Array.isArray(sys.freshFlags) ? sys.freshFlags : FRESH_FLAGS);
+  const flagHit = flags.find((f) => new RegExp(`(?:^|\\s)${String(f).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])`).test(c));
+  let delHit = null; for (const m of c.matchAll(/(?:^|[;&|(\n]\s*)(?:sudo\s+)?rm\s+((?:-[a-zA-Z]+\s+)*)([^;&|\n]+)/g)) { if (/r/i.test(m[1]) || /\s-[a-zA-Z]*r/i.test(' ' + m[1])) { const tgt = m[2].split(/\s+/).find((x) => SAVED_DIR.test(x) && !/^\/(?:tmp|private\/tmp|var\/tmp|private\/var)/.test(x)); if (tgt) { delHit = tgt; break; } } }
+  const what = flagHit ? `the flag ${flagHit}` : delHit ? `deleting saved work (${delHit})` : null; if (!what) return null;
+  if (/^Fresh start:\s*yes\b[,:\s-]*\S[^\n]{24,}/mi.test(taskCardText(root))) return null;
+  return `Saved work is kept: ${what} would throw away research, photos, references or a page that already exists, and rebuilding from scratch is what makes a business take hours. Rebuild from what is saved and rerun only the stage that is wrong (to keep an old version, move it aside with mv instead of deleting it). If a fresh start is truly needed, say what is missing or wrong on the card with a line "Fresh start: yes, <what is missing or wrong, in a full sentence>" and run it again.`;
+}
 // The global library (system.json "globalLibrary" or AIS_LIBRARY). Only on Shaun's computer; cloud sessions cannot see it, so the search check is skipped there.
 export function libraryDir(root) { const sys = system(root); const p = String(process.env.AIS_LIBRARY || sys.globalLibrary || '').replace(/^~(?=$|\/)/, os.homedir()); if (!p) return null; try { return fs.statSync(p).isDirectory() ? p : null; } catch { return null; } }
 // Before the first edit of real work the session record must show the library search ran (scripts/find-in-library.mjs). Skipped when the library is not visible, when the task is exempt, or with no session record.

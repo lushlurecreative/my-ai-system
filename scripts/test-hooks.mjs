@@ -1239,6 +1239,20 @@ for (const c of ['git -C ~/my-ai-system pull --ff-only', 'git -C ~/my-ai-system 
   const r2 = spawnSync('node', [path.join(MW, 'modern-web.mjs'), 'retrieve', 'dialog'], { encoding: 'utf8', env: { ...process.env, DISABLE_TELEMETRY: '1' } }); t('modern-web-guidance: retrieve returns the guide text', r2.status === 0 && (r2.stdout.length > 500 || /saved to .*\.md/.test(r2.stdout)), true);
   t('modern-web-guidance: the skill reaches projects through the installer', fs.existsSync(path.join(T, '.claude/skills/modern-web-guidance/SKILL.md')), true);
   task('ACTIVE', ['src/pages/**'], [], ''); t('modern-web-guidance: the hooks allow the search command under a complete card', decision(bash('DISABLE_TELEMETRY=1 node ~/my-ai-system/tools/modern-web-guidance/modern-web.mjs search "light dismiss dialog" --skill-version 2026_11_26-0b45137d')), 'allow'); }
+// saved work is kept: no forced fresh start and no deleting saved work without a stated reason on the card
+{ task('ACTIVE', ['src/pages/**'], [], '');
+  t('saved work: --refresh-research without a reason -> deny', decision(bash('node pipeline/sys/run.mjs maya --refresh-research')), 'deny');
+  t('saved work: --from-scratch without a reason -> deny', decision(bash('node pipeline/run.mjs biz --from-scratch')), 'deny');
+  t('saved work: rm -rf of a dossier folder -> deny', decision(bash('rm -rf pipeline/data/dossiers/moritas')), 'deny');
+  t('saved work: deleting a passed page marker -> deny', decision(bash('rm -rf docs/design/moritas/PASSED.json')), 'deny');
+  task('ACTIVE', ['pipeline/**'], [], ''); t('saved work: moving the old version aside is allowed', decision(bash('mv pipeline/data/designs/moritas pipeline/data/designs-old-moritas')), 'allow'); task('ACTIVE', ['src/pages/**'], [], '');
+  t('saved work: a normal run with no flags is allowed', decision(bash('node pipeline/sys/run.mjs maya --resume')), 'allow');
+  { const { freshStartProblem } = await import(`${SRC}/.claude/hooks/common.mjs`); t('saved work: scratch under /tmp is not saved work', freshStartProblem(T, 'rm -rf /tmp/designs/x'), null); }
+  t('saved work: the flag named only in a commit message is not a run', decision(bash('git commit -m "stop using --refresh-research by default"')), 'allow');
+  task('ACTIVE', ['src/pages/**'], [], ''); fs.writeFileSync(path.join(T, 'docs/TASK.md'), fs.readFileSync(path.join(T, 'docs/TASK.md'), 'utf8').replace('Task:\n- x', 'Task:\n- x\nFresh start: yes, the saved dossier has no items and no photos at all, so there is nothing to reuse.'));
+  t('saved work: with a stated reason on the card the fresh start is allowed', decision(bash('node pipeline/sys/run.mjs maya --refresh-research')), 'allow');
+  task('ACTIVE', ['src/pages/**'], [], ''); fs.writeFileSync(path.join(T, 'docs/TASK.md'), fs.readFileSync(path.join(T, 'docs/TASK.md'), 'utf8').replace('Task:\n- x', 'Task:\n- x\nFresh start: yes'));
+  t('saved work: "Fresh start: yes" with no reason is not enough', decision(bash('node pipeline/sys/run.mjs maya --refresh-research')), 'deny'); }
 t('MASTER-CHAT.md exists in the master and is not installed into projects', fs.existsSync(path.join(SRC, 'MASTER-CHAT.md')) && !fs.existsSync(path.join(T, 'MASTER-CHAT.md')), true);
 { const dst = fs.mkdtempSync(path.join(os.tmpdir(), 'ais-inst-')); const other = fs.mkdtempSync(path.join(os.tmpdir(), 'ais-cwd-')); const r = spawnSync('bash', [path.join(path.dirname(new URL(import.meta.url).pathname), '../install.sh'), dst], { cwd: other, encoding: 'utf8' }); t('installer works when run from any folder (not only the master folder)', r.status, 0); t('installer puts the rating images into the project', fs.existsSync(path.join(dst, 'docs/design/anchors/pass-01-daflores.jpg')), true); fs.rmSync(dst, { recursive: true, force: true }); fs.rmSync(other, { recursive: true, force: true }); }
 fs.rmSync(T, { recursive: true, force: true }); console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

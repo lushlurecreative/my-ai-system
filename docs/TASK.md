@@ -4,7 +4,7 @@ Status: NONE
 (Status is one of: NONE | ACTIVE | DONE | BLOCKED. One task lives here at a time.)
 
 Type: BUILD
-(BUILD changes the project. ANALYSIS only looks and reports; it may change nothing outside docs/. DESIGN (follow docs/design/RULES.md) is anything that decides how a page, site or screen looks; it needs the extra lines Design:, Trade:, Site:, Rulings applied: and follows the Design work rules in CLAUDE.md.)
+(BUILD changes the project. ANALYSIS only looks and reports; it may change nothing outside docs/. CREATIVE is marketing, copy, pitches, video, images or audio: it always needs the Considered section. DESIGN (follow docs/design/RULES.md) is anything that decides how a page, site or screen looks; it needs the extra lines Design:, Trade:, Site:, Rulings applied: and follows the Design work rules in CLAUDE.md.)
 
 Task:
 - (one sentence: what Shaun asked for)
@@ -22,10 +22,11 @@ Tools needed:
 Model (advice; Shaun switches with /model; see docs/MODELS.md):
 - (sonnet, opus or fable, because <why, in a few words>. A hook needs a real choice and a reason before the first edit.)
 
-Considered (decide before starting: look through the available skills, plugins, MCP servers, connectors and helpers; docs/TOOLBOX.md and the global library):
+Considered (decide before starting: run node ~/my-ai-system/scripts/find-in-library.mjs "<job keywords>" to search the whole library, then look through skills, plugins, MCP servers, connectors, helpers, repos and scripts; docs/TOOLBOX.md too):
 - Skills: (the skills you will use, or "none fit: <why, a full sentence>")
 - Plugins and MCPs: (the ones you will use, or "none fit: <why>")
 - Connectors and helpers: (the ones you will use, or "none fit: <why>")
+- Repos and scripts: (the repos, scripts or library items you will use, or "none fit: <why>")
 (A hook checks this section before the first edit outside docs/, and at DONE it checks that what you named was really used. "(not used: <why>)" after a name records a change of plan. "none fit" is logged for the monthly scout.)
 
 Done means:

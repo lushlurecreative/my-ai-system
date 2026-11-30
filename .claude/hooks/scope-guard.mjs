@@ -4,11 +4,12 @@ import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'
 import { lists, SELF, SELF_DIRS } from './protected-list.mjs';
 import { isOverridden, unlockHint } from './override.mjs';
 import { designGate } from './design-gate.mjs';
-import { consideredProblem, logGaps, deny, rel, readTask, readToolbox, readApprovals, readGo, readGoAll, consumeGo, cardCovers, logProtectedEdit, goRequired, system, globRe, discussionOn, verdictOk, tickClock, taskCardText, quiet, stripInertHeredocs, masterPathOf, projectRoot } from './common.mjs';
+import { consideredProblem, logGaps, librarySearchProof, deny, rel, readTask, readToolbox, readApprovals, readGo, readGoAll, consumeGo, cardCovers, logProtectedEdit, goRequired, system, globRe, discussionOn, verdictOk, tickClock, taskCardText, quiet, stripInertHeredocs, masterPathOf, projectRoot } from './common.mjs';
 const REPORT_FILE = /(report|evidence|validation|diagnos|audit|acceptance|summary|findings|export|analysis)/i;
 const ALWAYS_OK = [/^docs\/(TASK|NEXT|PROJECT|TOOLBOX|SUBGOALS|RULINGS|FIXED|ASKS)\.md$/, /^docs\/notes\//, /^docs\/design\//];
 // A shortcut (symlink) in the project can point at a protected file, a system file or a folder outside the project. The check runs on the path as given AND on where it really lands; either one failing refuses the edit.
 const realOf = (p) => { try { return fs.realpathSync.native(p); } catch { try { return path.join(fs.realpathSync.native(path.dirname(p)), path.basename(p)); } catch { return null; } } };
+let TP = ''; // session record path of the call being checked (set by check())
 export function checkEdit(root, filePath) {
   const ctx = {}; let res = checkEditCore(root, filePath, ctx);
   if (!res) { const abs = path.resolve(root, String(filePath || '')); const real = realOf(abs); const rr = realOf(root); if (real && rr && real !== abs) res = checkEditCore(rr, real, ctx); }
@@ -41,7 +42,7 @@ function checkEditCore(root, filePath, ctx) {
   if (t.status !== 'ACTIVE') return deny(`No ACTIVE task in docs/TASK.md (status ${t.status}). Write the task there first (one task, questions, allowed paths, done-means), get Shaun's answers, set Status: ACTIVE, then edit code.`);
   if (t.type === 'ANALYSIS' && !r.startsWith('docs/')) return deny(`This is an ANALYSIS task. Analysis looks and reports; it changes only docs/ (findings go in docs/NEXT.md). ${r} is not in docs/. Record it as a finding instead.`);
   if (t.type !== 'ANALYSIS') { const tb = checkTools(root, t); if (tb) return tb; }
-  { const cp = consideredProblem(root, t); if (cp) return deny(cp); logGaps(root, t); }
+  { const cp = consideredProblem(root, t); if (cp) return deny(cp); logGaps(root, t); const lp = librarySearchProof(root, t, TP); if (lp) return deny(lp); }
   if (!t.allowed.some((g) => globRe(g).test(r))) return deny(`${r} is outside this task's Allowed paths. If it needs work, add one line under "Parked ideas" in docs/NEXT.md and continue the task. If it IS part of the task, add the path under "Allowed paths:" in TASK.md and say so to Shaun.`);
   return null;
 }
@@ -184,9 +185,15 @@ export function designCardEdit(root, newText, transcriptPath) {
   return null;
 }
 const HEADLESS_OFF = /\bclaude\b[^\n;|&]*(?:\s-p\b|\s--print\b)[^\n;|&]*(?:--disable-slash-commands|--setting-sources\s*(?:=\s*)?(?:''|""|\s))|\bclaude\b[^\n;|&]*(?:--disable-slash-commands|--setting-sources\s*(?:=\s*)?(?:''|""))[^\n;|&]*(?:\s-p\b|\s--print\b)/;
+const MEDIA_CMD = /(?:^|[;&|(\n]\s*|\b(?:sudo|npx|xargs|time|nice)\s+)(?:ffmpeg|ffprobe|magick|remotion)\b|\bpython3?\b[\s\S]*\b(?:from|import)\s+PIL\b/;
 export function checkBash(root, cmd, transcriptPath) {
   const c = String(cmd || '');
   { const b = checkBrowser(c); if (b) return b; }
+  // the approved install helper: exactly "node <path>/scripts/install-library-item.mjs <name>" and only for a name Shaun approved in chat ("yes, install <name>")
+  { const m = c.match(/^\s*node\s+(?:~|\$HOME|\/[\w.\/-]*)\/(?:[\w.-]+\/)*scripts\/install-library-item\.mjs\s+["']?([A-Za-z0-9][\w.-]{0,79})["']?(?:\s+--library\s+\S+)?\s*$/);
+    if (m) return readApprovals(root).includes(m[1].toLowerCase()) ? null : deny(`"${m[1]}" is not approved yet. Ask Shaun in one line ("Install ${m[1]}? It does <what it does>.") and wait for him to type: yes, install ${m[1]}. Then run the same command again.`); }
+  // media tools (video, images, audio) only under a complete Considered card, whatever the task type
+  if (MEDIA_CMD.test(quiet(c))) { const t = readTask(root); if (t.status !== 'ACTIVE') return deny(`No ACTIVE task in docs/TASK.md (status ${t.status}). Media work (ffmpeg, image libraries, remotion) needs a card first, with the model chosen and the Considered section filled in.`); const cp = consideredProblem(root, t, true); if (cp) return deny(`Media work needs the card decided first. ${cp}`); const lp = librarySearchProof(root, t, transcriptPath); if (lp) return deny(lp); }
   // never poll for a helper's answer: it arrives by itself. A timer loop that waits on a reviewer, a helper agent or the session record wastes the whole wait.
   if (/\b(until|while)\b[\s\S]*\bsleep\s+\d/.test(c) && /(reviewer|subagents?|agent-|\.jsonl|transcript|task-notification|VERDICT)/i.test(c)) return deny('Do not wait for a reviewer or helper with a timer loop: its answer arrives by itself. Launch it, do any other useful work, and when there is nothing else, end your turn (or run it in the foreground so the answer comes straight back). A wait on a timer is a defect.');
   if (designOn(root) && HEADLESS_OFF.test(quiet(c))) return deny('Do not run a separate headless Claude with the design skills switched off to make customer designs. Design in this session (or with Agent helpers), using the design skills, so the work can be checked.');
@@ -207,7 +214,7 @@ export function checkBash(root, cmd, transcriptPath) {
   return checkShellWrites(root, c);
 }
 export function check(input) {
-  const root = projectRoot(input?.cwd); const clk = tickClock(root); const name = String(input?.tool_name || ''); const ti = input?.tool_input || {};
+  const root = projectRoot(input?.cwd); TP = String(input?.transcript_path || ''); const clk = tickClock(root); const name = String(input?.tool_name || ''); const ti = input?.tool_input || {};
   if (/^(Edit|Write|MultiEdit|NotebookEdit)$/.test(name)) {
     if (rel(root, ti.file_path || '') === 'docs/TASK.md') { const body = [ti.new_string, ti.content, ...(Array.isArray(ti.edits) ? ti.edits.map((e) => e.new_string) : [])].filter(Boolean).join('\n'); const g = gateActivation(root, body); if (g) return g; const dc = designCardEdit(root, body, input?.transcript_path); if (dc) return dc; }
     { const de = designEdit(root, ti.file_path || ti.notebook_path); if (de) return de; }

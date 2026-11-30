@@ -3,6 +3,8 @@
 Master-only procedure (not installed into projects). Run once a month by a scheduled session, or by hand when Shaun asks. Installing anything still needs Shaun's "yes, install <name>".
 
 ## What it reads first
+
+0. Rebuild the library index so the search is current: `node scripts/find-in-library.mjs --rebuild` (needs the library folder; where it is not visible, say so and use the last scan).
 1. `.claude/gaps.log` in each project that has one (each "none fit" line a builder wrote: date, category, task, reason). These are the priorities.
 2. `docs/TOOLBOX.md` and the scan report of Shaun's global tools library (`docs/LIBRARY-SYNC.md`). The cloud cannot see his computer; use the committed scan report.
 3. The last entries in `docs/DISCOVERY-LOG.md`, so the same ground is not searched twice.

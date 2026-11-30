@@ -14,7 +14,7 @@ const edit = (p) => run('scope-guard.mjs', { tool_name: 'Edit', tool_input: { fi
 const bash = (c) => run('scope-guard.mjs', { tool_name: 'Bash', tool_input: { command: c } });
 const pp = (name, ti) => run('protected-paths.mjs', { tool_name: name, tool_input: ti });
 const stop = (msg) => run('done-check.mjs', { last_assistant_message: msg });
-const task = (status, allowed, evidence, verdict, o = {}) => { const tools = o.tools === undefined ? ['none'] : o.tools; fs.writeFileSync(path.join(T, 'docs/TASK.md'), `# Current task\n\nStatus: ${status}\nType: ${o.type || 'BUILD'}\n\nTask:\n- x\n\nAllowed paths:\n${allowed.map((a) => `- ${a}`).join('\n')}\n\n${tools === null ? '' : `Tools needed:\n${tools.map((x) => `- ${x}`).join('\n')}\n\n`}${o.considered === false ? '' : `Model:\n- ${o.model || 'sonnet, because this is a routine test card'}\n\nConsidered:\n${o.considered || '- Skills: none fit: the built-in tools are enough for this test card\n- Plugins and MCPs: none fit: nothing outside the built-ins is needed here\n- Connectors and helpers: none fit: no connector or helper is needed here'}\n\n`}Done means:\n${(o.done || ['[x] y']).map((x) => `- ${x}`).join('\n')}\n\n${o.ledger ? `Scope ledger:\n${o.ledger.map((x) => `- ${x}`).join('\n')}\n\n` : ''}\nEvidence:\n${evidence.map((e) => `- ${e}`).join('\n')}\n\nReviewer verdict:\n- ${verdict}\n`); };
+const task = (status, allowed, evidence, verdict, o = {}) => { const tools = o.tools === undefined ? ['none'] : o.tools; fs.writeFileSync(path.join(T, 'docs/TASK.md'), `# Current task\n\nStatus: ${status}\nType: ${o.type || 'BUILD'}\n\nTask:\n- x\n\nAllowed paths:\n${allowed.map((a) => `- ${a}`).join('\n')}\n\n${tools === null ? '' : `Tools needed:\n${tools.map((x) => `- ${x}`).join('\n')}\n\n`}${o.considered === false ? '' : `Model:\n- ${o.model || 'sonnet, because this is a routine test card'}\n\nConsidered:\n${o.considered || '- Skills: none fit: the built-in tools are enough for this test card\n- Plugins and MCPs: none fit: nothing outside the built-ins is needed here\n- Connectors and helpers: none fit: no connector or helper is needed here\n- Repos and scripts: none fit: no other repo or script is needed here'}\n\n`}Done means:\n${(o.done || ['[x] y']).map((x) => `- ${x}`).join('\n')}\n\n${o.ledger ? `Scope ledger:\n${o.ledger.map((x) => `- ${x}`).join('\n')}\n\n` : ''}\nEvidence:\n${evidence.map((e) => `- ${e}`).join('\n')}\n\nReviewer verdict:\n- ${verdict}\n`); };
 // no task
 task('NONE', [], [], ''); t('edit with no task -> deny', decision(edit('src/pages/Home.tsx')), 'deny');
 t('edit docs/NEXT.md with no task -> allow', decision(edit('docs/NEXT.md')), 'allow');
@@ -1083,18 +1083,28 @@ for (const c of ['git -C ~/my-ai-system pull --ff-only', 'git -C ~/my-ai-system 
   t('considered: a real model line but no Considered block -> refused', /Considered/.test(JSON.stringify(run('scope-guard.mjs', { tool_name: 'Edit', tool_input: { file_path: path.join(T, 'src/pages/Home.tsx') } }))), true);
   task('ACTIVE', ['src/pages/**'], [], '', { model: 'sonnet' });
   t('considered: a model name with no reason -> refused', /Model/.test(JSON.stringify(run('scope-guard.mjs', { tool_name: 'Edit', tool_input: { file_path: path.join(T, 'src/pages/Home.tsx') } }))), true);
-  task('ACTIVE', ['src/pages/**'], [], '', { considered: '- Skills: none fit\n- Plugins and MCPs: none fit: nothing outside the built-ins is needed here\n- Connectors and helpers: none fit: no connector or helper is needed here' });
+  task('ACTIVE', ['src/pages/**'], [], '', { considered: '- Skills: none fit\n- Plugins and MCPs: none fit: nothing outside the built-ins is needed here\n- Connectors and helpers: none fit: no connector or helper is needed here\n- Repos and scripts: none fit: no other repo or script is needed here' });
   t('considered: "none fit" with no reason -> refused', /reason/.test(JSON.stringify(run('scope-guard.mjs', { tool_name: 'Edit', tool_input: { file_path: path.join(T, 'src/pages/Home.tsx') } }))), true);
-  task('ACTIVE', ['src/pages/**'], [], '', { considered: '- Skills: (names of the skills you will use)\n- Plugins and MCPs: none fit: nothing outside the built-ins is needed here\n- Connectors and helpers: none fit: no connector or helper is needed here' });
+  task('ACTIVE', ['src/pages/**'], [], '', { considered: '- Skills: (names of the skills you will use)\n- Plugins and MCPs: none fit: nothing outside the built-ins is needed here\n- Connectors and helpers: none fit: no connector or helper is needed here\n- Repos and scripts: none fit: no other repo or script is needed here' });
   t('considered: a template placeholder is not a decision -> refused', decision(edit('src/pages/Home.tsx')), 'deny');
   { const tpl = fs.readFileSync(path.join(SRC, 'docs/TASK.md'), 'utf8').replace('Status: NONE', 'Status: ACTIVE').replace('- (files or folders this task may touch, e.g. src/pages/Home.tsx or src/components/pricing/**)', '- src/pages/**');
     fs.writeFileSync(path.join(T, 'docs/TASK.md'), tpl); t('considered: the untouched card template is refused (placeholders are not decisions)', decision(edit('src/pages/Home.tsx')), 'deny'); }
   task('ACTIVE', ['src/pages/**'], [], '');
   t('considered: a complete section with reasons -> the edit is allowed', decision(edit('src/pages/Home.tsx')), 'allow');
-  t('considered: "none fit" lines are logged as gaps for the monthly scout', /skills\t.*\tnone|skills\tx\t/.test(fs.existsSync(gaps) ? fs.readFileSync(gaps, 'utf8') : '') || (fs.existsSync(gaps) && fs.readFileSync(gaps, 'utf8').split('\n').filter(Boolean).length === 3), true);
+  t('considered: "none fit" lines are logged as gaps for the monthly scout', /skills\t.*\tnone|skills\tx\t/.test(fs.existsSync(gaps) ? fs.readFileSync(gaps, 'utf8') : '') || (fs.existsSync(gaps) && fs.readFileSync(gaps, 'utf8').split('\n').filter(Boolean).length === 4), true);
   const n1 = fs.readFileSync(gaps, 'utf8').split('\n').filter(Boolean).length; edit('src/pages/Home.tsx'); t('considered: the same gap is not logged twice', fs.readFileSync(gaps, 'utf8').split('\n').filter(Boolean).length, n1);
+  task('ACTIVE', ['docs/NEXT.md'], [], '', { considered: false });
+  t('considered: a card that only touches a housekeeping file needs no Considered section', decision(edit('docs/NEXT.md')), 'allow');
   task('ACTIVE', ['docs/**'], [], '', { considered: false });
-  t('considered: a docs-only card needs no Considered section', decision(edit('docs/NEXT.md')), 'allow');
+  t('considered: a card allowing all of docs/ is real work and needs the section', decision(edit('docs/plan.md')), 'deny');
+  task('ACTIVE', ['docs/pitch/*.md'], [], '', { considered: false });
+  t('considered: pitch and marketing copy under docs/ needs the section', decision(edit('docs/pitch/message.md')), 'deny');
+  task('ACTIVE', ['docs/plan.md'], [], '', { considered: false, type: 'CREATIVE' });
+  t('considered: a CREATIVE card always needs the section', decision(edit('docs/plan.md')), 'deny');
+  task('ACTIVE', ['docs/pitch/*.md'], [], '', { type: 'CREATIVE' });
+  t('considered: a CREATIVE card with the section filled in is allowed', decision(edit('docs/pitch/message.md')), 'allow');
+  task('ACTIVE', ['src/pages/**'], [], '', { considered: '- Skills: none fit: the built-in tools are enough for this test card\n- Plugins and MCPs: none fit: nothing outside the built-ins is needed here\n- Connectors and helpers: none fit: no connector or helper is needed here' });
+  t('considered: a card without the Repos and scripts line is refused', /Repos and scripts/.test(JSON.stringify(run('scope-guard.mjs', { tool_name: 'Edit', tool_input: { file_path: path.join(T, 'src/pages/Home.tsx') } }))), true);
   task('ACTIVE', ['src/pages/**'], [], '', { considered: false, type: 'ANALYSIS' });
   t('considered: an ANALYSIS card needs no Considered section', decision(edit('docs/NEXT.md')), 'allow');
   task('ACTIVE', ['src/pages/**'], [], '', { considered: false });
@@ -1104,13 +1114,74 @@ for (const c of ['git -C ~/my-ai-system pull --ff-only', 'git -C ~/my-ai-system 
     task('ACTIVE', ['src/pages/**'], [], '', { considered: false }); t('considered: a project can switch the check off with considerRequired: false', decision(edit('src/pages/Home.tsx')), 'allow'); fs.writeFileSync(path.join(T, '.claude/system.json'), cur); }
   // use at the end
   const mkTr = (uses) => { const f = path.join(os.tmpdir(), 'ais-considered-' + process.pid + '.jsonl'); fs.writeFileSync(f, uses.map((u, i) => JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'c' + i, name: u.name, input: u.input }] } })).join('\n') + '\n'); return f; };
-  task('ACTIVE', ['src/pages/**'], [], '', { considered: '- Skills: impeccable, taste-skill\n- Plugins and MCPs: none fit: nothing outside the built-ins is needed here\n- Connectors and helpers: scout' });
+  task('ACTIVE', ['src/pages/**'], [], '', { considered: '- Skills: impeccable, taste-skill\n- Plugins and MCPs: none fit: nothing outside the built-ins is needed here\n- Connectors and helpers: scout\n- Repos and scripts: none fit: no other repo or script is needed here' });
   const rd = () => ({ type: 'BUILD', allowed: ['src/pages/**'] });
   t('considered use: a chosen skill that never ran -> flagged', /impeccable/.test(String(consideredUnused(T, rd(), mkTr([{ name: 'Read', input: { file_path: 'x' } }])))), true);
   t('considered use: skills and the helper really used -> nothing flagged', consideredUnused(T, rd(), mkTr([{ name: 'Skill', input: { skill: 'impeccable' } }, { name: 'Skill', input: { skill: 'design:taste-skill' } }, { name: 'Agent', input: { subagent_type: 'scout', prompt: 'x' } }])), null);
-  task('ACTIVE', ['src/pages/**'], [], '', { considered: '- Skills: impeccable (not used: the page text was already final)\n- Plugins and MCPs: none fit: nothing outside the built-ins is needed here\n- Connectors and helpers: none fit: no connector or helper is needed here' });
+  task('ACTIVE', ['src/pages/**'], [], '', { considered: '- Skills: impeccable (not used: the page text was already final)\n- Plugins and MCPs: none fit: nothing outside the built-ins is needed here\n- Connectors and helpers: none fit: no connector or helper is needed here\n- Repos and scripts: none fit: no other repo or script is needed here' });
   t('considered use: "(not used: reason)" on the card is accepted', consideredUnused(T, rd(), mkTr([{ name: 'Read', input: { file_path: 'x' } }])), null);
-  t('considered use: a docs-only card is not checked', consideredUnused(T, { type: 'BUILD', allowed: ['docs/**'] }, mkTr([{ name: 'Read', input: { file_path: 'x' } }])), null);
+  t('considered use: a housekeeping-only card is not checked', consideredUnused(T, { type: 'BUILD', allowed: ['docs/NEXT.md'] }, mkTr([{ name: 'Read', input: { file_path: 'x' } }])), null);
+  process.env.AIS_SKIP_CONSIDERED = '1'; }
+// library search, install helper, media-command rule and search proof (Shaun, 2026-11-30)
+{ delete process.env.AIS_SKIP_CONSIDERED;
+  const LIBT = fs.mkdtempSync(path.join(os.tmpdir(), 'ais-lib-')); const CACHE = fs.mkdtempSync(path.join(os.tmpdir(), 'ais-cache-')); const sk = (dir, name, desc, extra = '') => { fs.mkdirSync(path.join(LIBT, dir), { recursive: true }); fs.writeFileSync(path.join(LIBT, dir, 'SKILL.md'), `---\nname: ${name}\ndescription: ${desc}\n---\n# ${name}\n${extra}`); };
+  sk('Video/video-edit', 'video-edit', 'Cut, trim and caption short marketing videos with ffmpeg for social media clips'); sk('Design/menu-photo', 'menu-photo', 'Retouch restaurant food photos and menu images'); sk('Copy/outreach-copy', 'outreach-copy', 'Write short WhatsApp outreach messages for small businesses');
+  fs.writeFileSync(path.join(LIBT, 'Video/video-edit/helper.sh'), 'echo hi'); fs.mkdirSync(path.join(LIBT, 'Video/video-edit/.git'), { recursive: true }); fs.writeFileSync(path.join(LIBT, 'Video/video-edit/.git/config'), '[core]');
+  fs.mkdirSync(path.join(LIBT, 'Plug/p1/.claude-plugin'), { recursive: true }); fs.writeFileSync(path.join(LIBT, 'Plug/p1/plugin.json'), JSON.stringify({ name: 'map-plugin', description: 'Maps and directions for local business pages' }));
+  fs.mkdirSync(path.join(LIBT, 'Agents/agents'), { recursive: true }); fs.writeFileSync(path.join(LIBT, 'Agents/agents/spanish-reader.md'), '---\nname: spanish-reader\ndescription: Reads Spanish copy as a native speaker and flags awkward wording\n---\nbody');
+  const env = { ...process.env, AIS_LIBRARY: LIBT, AIS_CACHE_DIR: CACHE }; const node = (script, args, e = env) => spawnSync('node', [path.join(SRC, 'scripts', script), ...args], { encoding: 'utf8', env: e, cwd: T });
+  let r = node('find-in-library.mjs', ['cut and caption a marketing video', '--json']); let j = []; try { j = JSON.parse(r.stdout); } catch { /* shown by the test */ }
+  t('library search: the best match for a video job is the video skill', j[0]?.name, 'video-edit');
+  t('library search: the shortlist says whether a skill is installed', j[0]?.installed, false);
+  r = node('find-in-library.mjs', ['read spanish copy native', '--type', 'agent', '--json']); j = JSON.parse(r.stdout || '[]'); t('library search: --type agent finds the agent only', j.map((x) => x.name).join(','), 'spanish-reader');
+  r = node('find-in-library.mjs', ['directions map local business']); t('library search: finds a plugin by what it does', /plugin: map-plugin/.test(r.stdout), true);
+  r = node('find-in-library.mjs', ['zzzzqqq nothing']); t('library search: no match says so and points to "none fit"', /none fit/.test(r.stdout), true);
+  r = node('find-in-library.mjs', []); t('library search: no keywords prints the index size', /Library index: \d+ items/.test(r.stdout), true);
+  r = node('find-in-library.mjs', ['video'], { ...env, AIS_LIBRARY: path.join(LIBT, 'nope') }); t('library search: a missing library folder is reported (exit 2)', r.status, 2);
+  // install helper
+  fs.writeFileSync(path.join(T, '.claude/approvals.json'), '[]');
+  r = node('install-library-item.mjs', ['video-edit', '--project', T]); t('install helper: not approved -> refused (exit 3)', r.status, 3);
+  fs.writeFileSync(path.join(T, '.claude/approvals.json'), JSON.stringify([{ name: 'video-edit', ts: Date.now() }, { name: 'map-plugin', ts: Date.now() }, { name: 'old-one', ts: Date.now() - 48 * 3600 * 1000 }]));
+  r = node('install-library-item.mjs', ['video-edit', '--project', T]); t('install helper: approved skill is copied into the project', r.status === 0 && fs.existsSync(path.join(T, '.claude/skills/video-edit/SKILL.md')) && fs.existsSync(path.join(T, '.claude/skills/video-edit/helper.sh')), true);
+  t('install helper: the .git folder is not copied', fs.existsSync(path.join(T, '.claude/skills/video-edit/.git')), false);
+  r = node('install-library-item.mjs', ['video-edit', '--project', T]); t('install helper: a second run changes nothing', /Already installed/.test(r.stdout), true);
+  r = node('install-library-item.mjs', ['map-plugin', '--project', T]); t('install helper: a plugin is refused (exit 5), only skills install', r.status, 5);
+  r = node('install-library-item.mjs', ['no-such-skill', '--project', T]); t('install helper: not in the library -> exit 4 (after approval)', r.status === 3 || r.status === 4, true);
+  r = node('install-library-item.mjs', ['old-one', '--project', T]); t('install helper: an approval older than 24 hours does not count', r.status, 3);
+  r = node('install-library-item.mjs', ['../evil', '--project', T]); t('install helper: a path-like name is refused (exit 1)', r.status, 1);
+  fs.rmSync(path.join(T, '.claude/skills/video-edit'), { recursive: true, force: true });
+  // the hook lets the install helper run only for an approved name
+  const helper = 'node ~/my-ai-system/scripts/install-library-item.mjs';
+  task('ACTIVE', ['src/pages/**'], [], ''); fs.writeFileSync(path.join(T, '.claude/approvals.json'), '[]');
+  t('install hook: the helper for a name Shaun has not approved -> deny', decision(bash(`${helper} video-edit`)), 'deny');
+  fs.writeFileSync(path.join(T, '.claude/approvals.json'), JSON.stringify([{ name: 'video-edit', ts: Date.now() }]));
+  t('install hook: the helper for an approved name -> allow', decision(bash(`${helper} video-edit`)), 'allow');
+  t('install hook: another name is still denied', decision(bash(`${helper} outreach-copy`)), 'deny');
+  fs.writeFileSync(path.join(T, '.claude/approvals.json'), '[]');
+  // media commands need a complete card
+  const full = { type: 'BUILD' };
+  task('NONE', [], [], '', { considered: false }); t('media rule: ffmpeg with no active card -> deny', decision(bash('ffmpeg -i a.mp4 b.mp4')), 'deny');
+  task('ACTIVE', ['src/pages/**'], [], '', { considered: false }); t('media rule: ffmpeg with an active card but no Considered section -> deny', decision(bash('ffmpeg -i a.mp4 b.mp4')), 'deny');
+  task('ACTIVE', ['src/pages/**'], [], '', { considered: false, type: 'ANALYSIS' }); t('media rule: an ANALYSIS card does not excuse media commands', decision(bash('cd x && ffmpeg -i a.mp4 b.mp4')), 'deny');
+  task('ACTIVE', ['src/pages/**'], [], ''); t('media rule: a complete card -> ffmpeg allowed', decision(bash('ffmpeg -i a.mp4 b.mp4')), 'allow');
+  task('ACTIVE', ['src/pages/**'], [], '', { considered: false }); t('media rule: python PIL with no Considered section -> deny', decision(bash("python3 - <<'EOF'\nfrom PIL import Image\nEOF")), 'deny');
+  t('media rule: mentioning ffmpeg in a search is not a media command', decision(bash('grep -rn ffmpeg docs/NEXT.md')), 'allow');
+  t('media rule: npx remotion with no Considered section -> deny', decision(bash('npx remotion render src/index.ts Main out.mp4')), 'deny');
+  // the library search must show in the session record before the first edit of real work
+  const sj = JSON.parse(fs.readFileSync(path.join(T, '.claude/system.json'), 'utf8')); fs.writeFileSync(path.join(T, '.claude/system.json'), JSON.stringify({ ...sj, globalLibrary: LIBT }));
+  const tr = (cmds) => { const f = path.join(os.tmpdir(), 'ais-libproof-' + process.pid + '.jsonl'); fs.writeFileSync(f, cmds.map((c, i) => JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'u' + i, name: c.name || 'Bash', input: c.input || { command: c } }] } })).join('\n') + '\n'); return f; };
+  const editTp = (f) => run('scope-guard.mjs', { tool_name: 'Edit', tool_input: { file_path: path.join(T, 'src/pages/Home.tsx') }, transcript_path: f });
+  task('ACTIVE', ['src/pages/**'], [], '');
+  t('search proof: edit before any library search -> deny', decision(editTp(tr(['ls docs']))), 'deny');
+  t('search proof: edit after the library search ran -> allow', decision(editTp(tr(['node ~/my-ai-system/scripts/find-in-library.mjs "marketing video"']))), 'allow');
+  t('search proof: no session record available -> not blocked', decision(run('scope-guard.mjs', { tool_name: 'Edit', tool_input: { file_path: path.join(T, 'src/pages/Home.tsx') } })), 'allow');
+  fs.writeFileSync(path.join(T, '.claude/system.json'), JSON.stringify({ ...sj, globalLibrary: path.join(LIBT, 'not-here') }));
+  t('search proof: library folder not visible (cloud) -> not blocked', decision(editTp(tr(['ls docs']))), 'allow');
+  fs.writeFileSync(path.join(T, '.claude/system.json'), JSON.stringify({ ...sj, globalLibrary: LIBT, requireLibrarySearch: false }));
+  t('search proof: a project can switch it off with requireLibrarySearch: false', decision(editTp(tr(['ls docs']))), 'allow');
+  fs.writeFileSync(path.join(T, '.claude/system.json'), JSON.stringify(sj));
+  t('search proof: the master chat default library path does not exist here, so no proof is demanded', decision(editTp(tr(['ls docs']))), 'allow');
+  fs.rmSync(LIBT, { recursive: true, force: true }); fs.rmSync(CACHE, { recursive: true, force: true });
   process.env.AIS_SKIP_CONSIDERED = '1'; }
 t('MASTER-CHAT.md exists in the master and is not installed into projects', fs.existsSync(path.join(SRC, 'MASTER-CHAT.md')) && !fs.existsSync(path.join(T, 'MASTER-CHAT.md')), true);
 { const dst = fs.mkdtempSync(path.join(os.tmpdir(), 'ais-inst-')); const other = fs.mkdtempSync(path.join(os.tmpdir(), 'ais-cwd-')); const r = spawnSync('bash', [path.join(path.dirname(new URL(import.meta.url).pathname), '../install.sh'), dst], { cwd: other, encoding: 'utf8' }); t('installer works when run from any folder (not only the master folder)', r.status, 0); t('installer puts the rating images into the project', fs.existsSync(path.join(dst, 'docs/design/anchors/pass-01-daflores.jpg')), true); fs.rmSync(dst, { recursive: true, force: true }); fs.rmSync(other, { recursive: true, force: true }); }

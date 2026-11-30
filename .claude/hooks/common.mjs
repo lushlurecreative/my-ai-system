@@ -46,7 +46,7 @@ export function readConsidered(root) {
   const block = (t.match(/^Considered[^\n:]*:[ \t]*\n((?:[ \t]*-.*\n?)*)/m) || [])[1] || '';
   const lines = block.split('\n').map((l) => l.replace(/^\s*-\s*/, '').trim()).filter(Boolean);
   const get = (re) => { const l = lines.find((x) => re.test(x)); return l ? clean(l.replace(/^[^:]*:\s*/, '')) : null; };
-  return { model: clean(modelHead + ' ' + String(modelNext).replace(/^\s*-\s*/, '')), hasBlock: lines.length > 0, skills: get(/^skills?\b/i), tools: get(/^(?:plugins?|mcps?|tools|extensions?)\b/i), helpers: get(/^(?:connectors?|helpers?|agents?)\b/i) };
+  return { model: clean(modelHead + ' ' + String(modelNext).replace(/^\s*-\s*/, '')), hasBlock: lines.length > 0, skills: get(/^skills?\b/i), tools: get(/^(?:plugins?|mcps?|tools|extensions?)\b/i), helpers: get(/^(?:connectors?|helpers?|agents?)\b/i), repos: get(/^(?:repos?|repositories|scripts?)\b/i) };
 }
 // -> { unfilled, none, reason, items: [{ name, notUsed }] }
 export function parseChoice(v) {
@@ -56,19 +56,23 @@ export function parseChoice(v) {
   const items = s.split(/,(?![^()]*\))/).map((x) => x.trim()).filter(Boolean).map((x) => { const n = x.match(/^(.*?)\s*\(\s*not used\s*:\s*([^)]{8,})\)\s*$/i); return n ? { name: n[1].trim(), notUsed: true } : { name: x.replace(/\s*\([^)]*\)\s*$/, '').trim(), notUsed: false }; });
   return { unfilled: false, none: false, reason: '', items };
 }
-export function consideredExempt(root, t) {
+// Housekeeping files only: notes, rulings and trackers. Any other file under docs/ (copy, pitches, case files, plans) is real work and needs the Considered section.
+const HOUSEKEEPING = /^(?:docs\/(?:NEXT|RULINGS|FIXED|ASKS|TOOLBOX|SUBGOALS|PROJECT|DISCOVERY-LOG|TASK)\.md|docs\/notes\/.+)$/;
+export function consideredExempt(root, t, force = false) {
   if (system(root).considerRequired === false || process.env.AIS_SKIP_CONSIDERED === '1') return true; // the env switch is for the hook tests only; the builder cannot set a hook's environment
+  if (t.type === 'CREATIVE') return false; // marketing, copy, video and images always decide first
+  if (force) return false; // media commands: the card must be complete whatever its type
   if (t.type === 'ANALYSIS') return true;
   if (/^Design edit:\s*small/mi.test(taskCardText(root))) return true;
-  const al = (t.allowed || []); return al.length > 0 && al.every((g) => /^(docs|\.claude)\//.test(String(g).replace(/^\.\//, '')));
+  const al = (t.allowed || []); return al.length > 0 && al.every((g) => HOUSEKEEPING.test(String(g).replace(/^\.\//, '')));
 }
 const MODEL_NAME = /\b(sonnet|opus|fable|haiku)\b/i;
-export function consideredProblem(root, t) {
-  if (consideredExempt(root, t)) return null;
+export function consideredProblem(root, t, force = false) {
+  if (consideredExempt(root, t, force)) return null;
   const c = readConsidered(root);
   if (!MODEL_NAME.test(c.model) || /^\(/.test(c.model) || /sonnet\s*\|\s*opus|\(one line\)/i.test(c.model) || c.model.length < 30) return 'docs/TASK.md needs a real "Model:" decision before work starts: name sonnet, opus or fable and say why in a few words (for example "Model: opus, because this changes how pages are judged"). Check docs/MODELS.md. Shaun switches the model with /model; say so in one line if a different one would fit better.';
-  if (!c.hasBlock) return 'docs/TASK.md needs a "Considered:" section before work starts. Look through the skills, plugins, MCP servers and connectors that are available (docs/TOOLBOX.md and the global library) and write three lines under "Considered:": "- Skills: <the ones you will use>", "- Plugins and MCPs: <the ones you will use>", "- Connectors and helpers: <the ones you will use>". Where nothing fits write "none fit: <why, a full sentence>"; that is logged so a fitting one can be found or built.';
-  for (const [label, v] of [['Skills', c.skills], ['Plugins and MCPs', c.tools], ['Connectors and helpers', c.helpers]]) {
+  if (!c.hasBlock) return 'docs/TASK.md needs a "Considered:" section before work starts. Look through the skills, plugins, MCP servers and connectors that are available (docs/TOOLBOX.md and the global library) and write four lines under "Considered:": "- Skills: <the ones you will use>", "- Plugins and MCPs: <the ones you will use>", "- Connectors and helpers: <the ones you will use>", "- Repos and scripts: <the ones you will use>". Where nothing fits write "none fit: <why, a full sentence>"; that is logged so a fitting one can be found or built.';
+  for (const [label, v] of [['Skills', c.skills], ['Plugins and MCPs', c.tools], ['Connectors and helpers', c.helpers], ['Repos and scripts', c.repos]]) {
     const p = parseChoice(v);
     if (p.unfilled) return `The "Considered:" section in docs/TASK.md has no real "${label}" line. Name what you will use, or write "none fit: <why>".`;
     if (p.none && p.reason.length < 15) return `Under "Considered:", "${label}" says none fit but gives no reason. Write "none fit: <a full sentence saying what you looked at and why it does not fit>".`;
@@ -79,7 +83,7 @@ export function consideredProblem(root, t) {
 export function logGaps(root, t) {
   try {
     if (consideredExempt(root, t)) return; const c = readConsidered(root); const title = taskTitle(root); const f = path.join(root, '.claude/gaps.log'); let old = ''; try { old = fs.readFileSync(f, 'utf8'); } catch { /* new */ }
-    const add = []; for (const [label, v] of [['skills', c.skills], ['plugins-and-mcps', c.tools], ['connectors-and-helpers', c.helpers]]) { const p = parseChoice(v); if (p.none) { const line = `${new Date().toISOString().slice(0, 10)}\t${label}\t${title}\t${p.reason}`; if (!old.includes(`\t${label}\t${title}\t`)) add.push(line); } }
+    const add = []; for (const [label, v] of [['skills', c.skills], ['plugins-and-mcps', c.tools], ['connectors-and-helpers', c.helpers], ['repos-and-scripts', c.repos]]) { const p = parseChoice(v); if (p.none) { const line = `${new Date().toISOString().slice(0, 10)}\t${label}\t${title}\t${p.reason}`; if (!old.includes(`\t${label}\t${title}\t`)) add.push(line); } }
     if (add.length) { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.appendFileSync(f, add.join('\n') + '\n'); }
   } catch { /* a missing log never blocks work */ }
 }
@@ -90,9 +94,19 @@ export function consideredUnused(root, t, transcriptPath) {
   try { for (const l of transcriptLines(transcriptPath, ['"tool_use"'], 32 * 1024 * 1024)) { try { const d = JSON.parse(l); if (d.type !== 'assistant' || !Array.isArray(d.message?.content)) continue; for (const b of d.message.content) if (b.type === 'tool_use') uses.push({ name: String(b.name || ''), input: JSON.stringify(b.input || {}).toLowerCase() }); } catch { /* skip */ } } } catch { return null; }
   if (!uses.length) return null;
   const norm = (x) => String(x).toLowerCase().replace(/[^a-z0-9]+/g, '');
-  const used = (name, kind) => { const n = norm(name); if (!n) return true; return uses.some((u) => { if (kind === 'skills') return u.name === 'Skill' && norm(u.input).includes(n); if (kind === 'helpers') return (/^(Agent|Task)$/.test(u.name) && norm(u.input).includes(n)) || norm(u.name).includes(n); return norm(u.name).includes(n) || (u.name === 'Bash' && norm(u.input).includes(n)); }); };
-  const missing = []; for (const [label, kind, v] of [['Skills', 'skills', c.skills], ['Plugins and MCPs', 'tools', c.tools], ['Connectors and helpers', 'helpers', c.helpers]]) { for (const it of parseChoice(v).items) if (!it.notUsed && !used(it.name, kind)) missing.push(`${it.name} (${label.toLowerCase()})`); }
+  const used = (name, kind) => { const n = norm(name); if (!n) return true; return uses.some((u) => { if (kind === 'skills') return u.name === 'Skill' && norm(u.input).includes(n); if (kind === 'helpers') return (/^(Agent|Task)$/.test(u.name) && norm(u.input).includes(n)) || norm(u.name).includes(n); if (kind === 'repos') return norm(u.input).includes(n) || norm(u.name).includes(n); return norm(u.name).includes(n) || (u.name === 'Bash' && norm(u.input).includes(n)); }); };
+  const missing = []; for (const [label, kind, v] of [['Skills', 'skills', c.skills], ['Plugins and MCPs', 'tools', c.tools], ['Connectors and helpers', 'helpers', c.helpers], ['Repos and scripts', 'repos', c.repos]]) { for (const it of parseChoice(v).items) if (!it.notUsed && !used(it.name, kind)) missing.push(`${it.name} (${label.toLowerCase()})`); }
   return missing.length ? `The card says you would use ${missing.slice(0, 5).join(', ')}, but this session never used ${missing.length > 1 ? 'them' : 'it'}. Use ${missing.length > 1 ? 'them' : 'it'} for the work, or change the card to "<name> (not used: <why>)" so the reason is on record.` : null;
+}
+// The global library (system.json "globalLibrary" or AIS_LIBRARY). Only on Shaun's computer; cloud sessions cannot see it, so the search check is skipped there.
+export function libraryDir(root) { const sys = system(root); const p = String(process.env.AIS_LIBRARY || sys.globalLibrary || '').replace(/^~(?=$|\/)/, os.homedir()); if (!p) return null; try { return fs.statSync(p).isDirectory() ? p : null; } catch { return null; } }
+// Before the first edit of real work the session record must show the library search ran (scripts/find-in-library.mjs). Skipped when the library is not visible, when the task is exempt, or with no session record.
+export function librarySearchProof(root, t, transcriptPath) {
+  if (!transcriptPath || consideredExempt(root, t) || system(root).requireLibrarySearch === false || !libraryDir(root)) return null;
+  let ran = false, any = false;
+  try { for (const l of transcriptLines(transcriptPath, ['"tool_use"'], 32 * 1024 * 1024)) { try { const d = JSON.parse(l); if (d.type !== 'assistant' || !Array.isArray(d.message?.content)) continue; for (const b of d.message.content) if (b.type === 'tool_use') { any = true; if (b.name === 'Bash' && /find-in-library\.mjs/.test(String(b.input?.command || ''))) ran = true; } } catch { /* skip */ } } } catch { return null; }
+  if (!any || ran) return null;
+  return 'Search the whole library before you start, not only what is loaded in this chat. Run: node ~/my-ai-system/scripts/find-in-library.mjs "<the job in a few keywords>" (add --type skill, agent, plugin or repo to narrow it). Then name what fits in the Considered section of docs/TASK.md, or write "none fit: <why>". If a skill you want is only in the library, ask Shaun "Install <name>? It does <what>." and, after he types "yes, install <name>", run node ~/my-ai-system/scripts/install-library-item.mjs <name>.';
 }
 // An ACTIVE card that names the word or file counts as the approval for a connector message about it.
 export function cardMentions(root, token, statuses = ['ACTIVE']) { if (!statuses.includes(readTask(root).status)) return false; const esc = String(token).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); return new RegExp(`(?<![A-Za-z0-9])${esc}(?![A-Za-z0-9])`, 'i').test(taskCardText(root)); }

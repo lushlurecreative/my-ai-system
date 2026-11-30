@@ -892,6 +892,12 @@ for (const c of ['git -C ~/my-ai-system pull --ff-only', 'git -C ~/my-ai-system 
     t('photo check: sharp bright photos with a hero -> no photo problem', /photo check|not good enough|first-screen|Hero:/.test(photoRun({})), false);
     t('photo check: a blurry listed photo -> refused', /soft or blurry/.test(photoRun({ soft: true })), true);
     t('photo check: a dark first-screen photo -> refused', /too dark/.test(photoRun({ hero: 'sites/nuit/dark.jpg' })), true);
+    { const TD = path.join(os.tmpdir(), 'ais-tiers'); fs.mkdirSync(TD, { recursive: true });
+      const mk2 = spawnSync('python3', ['-c', `import numpy as np\nfrom PIL import Image, ImageFilter\nr=np.random.RandomState(1)\nd=${JSON.stringify(TD)}\nn=Image.fromarray(r.randint(0,256,(1000,1000,3)).astype('uint8'))\nn.save(d+'/good.jpg')\nn.filter(ImageFilter.GaussianBlur(1.4)).save(d+'/weak.jpg')\nn.filter(ImageFilter.GaussianBlur(2)).save(d+'/hopeless.jpg')\nImage.fromarray(r.randint(0,256,(300,300,3)).astype('uint8')).save(d+'/tiny.jpg')`]);
+      const tiers = () => { const o = spawnSync('python3', [path.join(SRC, 'scripts/photo-check.py'), ...['good', 'weak', 'hopeless', 'tiny'].map((n) => path.join(TD, n + '.jpg'))], { encoding: 'utf8' }).stdout.trim().split('\n').map((l) => JSON.parse(l)); return Object.fromEntries(o.map((x) => [path.basename(x.file, '.jpg'), x.tier])); };
+      const tr = mk2.status === 0 ? tiers() : {};
+      t('photo tiers: a sharp photo is good', tr.good, 'good'); t('photo tiers: a middle-ground soft photo is weak (usable when labelled)', tr.weak, 'weak');
+      t('photo tiers: a very blurry photo is rejected', tr.hopeless, 'reject'); t('photo tiers: a tiny photo is rejected', tr.tiny, 'reject'); }
     t('photo check: no Hero line -> refused', /Hero:/.test(photoRun({ noHero: true })), true);
   }
   t('design gate: references with fresh dated screenshots in the trade library count as opened (no new visits)', has({ opened: 0, library: true }, 'actually opened'), false);

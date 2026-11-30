@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Measures photos so a blurry, dark or tiny one cannot be used. Usage: python3 photo-check.py [--hero] file...   Prints one JSON object per line.
 Needs Pillow and numpy (python3 -m pip install pillow numpy). Faces are reported only when OpenCV is installed, otherwise "faces": null.
+Each row also has "tier": "good" (passes the bar), "weak" (below the bar but usable in a lower section when labelled: the owner's own photo is a middle-ground one) or "reject" (hopeless: unreadable, under 400 px on the short side, nearly black or almost no detail). "problems" is the strict list and is unchanged.
 What it can and cannot see: it catches soft/blurry, dark and too-small photos. It cannot tell a boring close-up (bread crumb texture) from a good photo; that is the reviewer's and the anchors' job."""
 import sys, json
 try:
@@ -34,6 +35,8 @@ for f in files:
         if bright < (85 if hero else 45): problems.append("too dark (brightness %d of 255, needs at least %d)" % (bright, 85 if hero else 45))
         if sharp < (80 if hero else 50): problems.append("soft or blurry (sharpness %.0f, needs at least %d)" % (sharp, 80 if hero else 50))
         out["problems"] = problems
+        hopeless = min(w, h) < 400 or bright < 28 or sharp < 22
+        out["tier"] = "reject" if hopeless else ("weak" if problems else "good")
     except Exception as e:
-        out["problems"] = ["cannot be read as an image (%s)" % e]
+        out["problems"] = ["cannot be read as an image (%s)" % e]; out["tier"] = "reject"
     print(json.dumps(out))

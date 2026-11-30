@@ -236,7 +236,7 @@ const skillNames = ['first-impression', 'naive-customer', 'expert-customer', 'tr
 for (const k of skillNames) { const f = path.join(T, `.claude/skills/${k}/SKILL.md`); const x = fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : ''; t(`skill ${k} installed with name and description`, new RegExp(`^---\\nname: ${k}\\ndescription: .+\\n---`).test(x) && /docs\/PROJECT\.md/.test(x), true); }
 t('system version stamped in the project', /^\d{4}-\d{2}-\d{2}\.\d+/.test(fs.readFileSync(path.join(T, '.claude/system-version'), 'utf8')), true);
 const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => e.isDirectory() ? (e.name === '.git' || e.name === 'node_modules' ? [] : walk(path.join(d, e.name))) : [path.join(d, e.name)]);
-const bad = walk(SRC).filter((f) => !f.endsWith('test-hooks.mjs') && /washwise|laundr|harbor|quick take|\bww-/i.test(fs.readFileSync(f, 'utf8'))); t('master contains no project-specific names (washwise, laundromat, ww-)', bad.map((f) => path.relative(SRC, f)).join(',') || 'clean', 'clean');
+const bad = walk(SRC).filter((f) => !f.endsWith('test-hooks.mjs') && !f.includes('/tools/modern-web-guidance/') && /washwise|laundr|harbor|quick take|\bww-/i.test(fs.readFileSync(f, 'utf8'))); t('master contains no project-specific names (washwise, laundromat, ww-)', bad.map((f) => path.relative(SRC, f)).join(',') || 'clean', 'clean');
 // update path: an old-format project gets migrated, and its own data survives
 const U = fs.mkdtempSync(path.join(os.tmpdir(), 'ais-upg-')); fs.mkdirSync(path.join(U, 'docs'), { recursive: true });
 fs.writeFileSync(path.join(U, 'docs/TOOLBOX.md'), '| Job | Tool | Notes |\n|---|---|---|\n| docs | context7 | old |\n'); fs.writeFileSync(path.join(U, 'docs/TASK.md'), '# Current task\n\nStatus: NONE\n\nTask:\n- x\n');
@@ -1228,6 +1228,17 @@ for (const c of ['git -C ~/my-ai-system pull --ff-only', 'git -C ~/my-ai-system 
   task('NONE', [], [], ''); t('page link: no active task -> not blocked for that', /real clickable link/.test(JSON.stringify(stop('The site is live.'))), false);
   fs.rmSync(LIB2, { recursive: true, force: true });
   process.env.AIS_SKIP_CONSIDERED = '1'; }
+// modern-web-guidance: pinned copy, telemetry off, thin skill installed into projects, command allowed by the hooks
+{ const MW = path.join(SRC, 'tools/modern-web-guidance'); const sk = fs.readFileSync(path.join(SRC, '.claude/skills/modern-web-guidance/SKILL.md'), 'utf8');
+  t('modern-web-guidance: the skill has a name and description', /^---\nname: modern-web-guidance\ndescription:/.test(sk), true);
+  t('modern-web-guidance: the skill never calls npx or the network', /npx|@latest/.test(sk.replace(/no npx/gi, '')), false);
+  t('modern-web-guidance: telemetry is off unless switched on', /ENABLE_TELEMETRY !== "1"\) return false/.test(fs.readFileSync(path.join(MW, 'modern-web.mjs'), 'utf8')), true);
+  t('modern-web-guidance: licence and attribution are kept', fs.existsSync(path.join(MW, 'LICENSE')) && fs.existsSync(path.join(MW, 'ATTRIBUTION.md')), true);
+  const r = spawnSync('node', [path.join(MW, 'modern-web.mjs'), 'search', 'light dismiss dialog'], { encoding: 'utf8', env: { ...process.env, DISABLE_TELEMETRY: '1' } }); let j = []; try { j = JSON.parse(r.stdout); } catch { /* shown by the test */ }
+  t('modern-web-guidance: search runs locally and returns guide ids', Array.isArray(j) && j.some((x) => x.id === 'light-dismiss-a-dialog'), true);
+  const r2 = spawnSync('node', [path.join(MW, 'modern-web.mjs'), 'retrieve', 'dialog'], { encoding: 'utf8', env: { ...process.env, DISABLE_TELEMETRY: '1' } }); t('modern-web-guidance: retrieve returns the guide text', r2.status === 0 && (r2.stdout.length > 500 || /saved to .*\.md/.test(r2.stdout)), true);
+  t('modern-web-guidance: the skill reaches projects through the installer', fs.existsSync(path.join(T, '.claude/skills/modern-web-guidance/SKILL.md')), true);
+  task('ACTIVE', ['src/pages/**'], [], ''); t('modern-web-guidance: the hooks allow the search command under a complete card', decision(bash('DISABLE_TELEMETRY=1 node ~/my-ai-system/tools/modern-web-guidance/modern-web.mjs search "light dismiss dialog" --skill-version 2026_11_26-0b45137d')), 'allow'); }
 t('MASTER-CHAT.md exists in the master and is not installed into projects', fs.existsSync(path.join(SRC, 'MASTER-CHAT.md')) && !fs.existsSync(path.join(T, 'MASTER-CHAT.md')), true);
 { const dst = fs.mkdtempSync(path.join(os.tmpdir(), 'ais-inst-')); const other = fs.mkdtempSync(path.join(os.tmpdir(), 'ais-cwd-')); const r = spawnSync('bash', [path.join(path.dirname(new URL(import.meta.url).pathname), '../install.sh'), dst], { cwd: other, encoding: 'utf8' }); t('installer works when run from any folder (not only the master folder)', r.status, 0); t('installer puts the rating images into the project', fs.existsSync(path.join(dst, 'docs/design/anchors/pass-01-daflores.jpg')), true); fs.rmSync(dst, { recursive: true, force: true }); fs.rmSync(other, { recursive: true, force: true }); }
 fs.rmSync(T, { recursive: true, force: true }); console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

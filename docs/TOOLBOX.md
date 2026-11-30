@@ -72,6 +72,7 @@ Cautions: workflow frameworks (Superpowers, Compound Engineering) bring their ow
 | Claude ecosystem | Anthropic Skills | known | load one skill and run it on a sample | (never) |
 | Memory (evidence only, never truth) | claude-mem | known | ask it to recall one fact; verify the fact elsewhere | (never) |
 | Codex / ChatGPT ecosystem (reference for the Codex port) | OpenAI Plugins | known | list the plugins it offers | (never) |
+| Modern HTML/CSS/JS guidance for web pages (dialogs, forms, accessibility, view transitions, performance) | modern-web-guidance skill (Google Chrome team, pinned 1.0.3 in tools/modern-web-guidance, telemetry off) | working | node tools/modern-web-guidance/modern-web.mjs search "light dismiss dialog" returns guide ids | 2026-11-30 |
 
 ## Gaps (jobs with no working tool yet)
 - (Claude adds a line here whenever a task needs a job done and nothing above is working)

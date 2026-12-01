@@ -36,3 +36,6 @@ Shaun wants work that looks designed for one business, at today's quality, never
 
 Never: layout templates or presets for customer sites (shared code only for forms and buttons); a scrolling strip, a giant name with one photo as the whole first screen, empty picture boxes (see `docs/design/BANNED.md`); a separate headless Claude run with the skills switched off to make designs. The first three sites of any new trade go to Shaun together on one contact sheet before the rest. When a verdict says PASS, it means the process is complete; taste is still his call.
 
+
+## Ship rule (Shaun, 2026-12-01)
+A sample site is good enough to send when: it loads on a phone, it carries the business's own name, logo and colours, its own photos are used and every other photo is labelled, and the WhatsApp, call and map buttons work. The first pass that meets that ships. One repair pass at most, for a defect a customer would see (an empty box, an unreadable heading, a broken button); the critic's taste notes go to the case file and never trigger another pass. No separate reviewer agent on a customer site: the page checks are the review. Do not rebuild a page that already meets the bar.

@@ -69,3 +69,5 @@ For $500 every site has: the business's own name, logo and colours with only pro
 ## Working with Shaun
 
 Results only. Complete prompts in one block, priced in minutes, with no one-time setup bundled into the result he is waiting for. No asking permission to continue and no offers in place of doing a clear instruction. Never refer him back to earlier text. Admit a failure in one sentence, then act.
+- The loop that wasted weeks (2026-12-01): Shaun complains about time; the architect explains, blames its own prompt, issues another prompt into a run already in progress; the wait restarts. Break it: look at the data, name one cause, fix it in the system, send one prompt per job only after the previous run ends, and never explain.
+

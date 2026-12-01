@@ -20,6 +20,9 @@ Before the first edit of a task, the card (`docs/TASK.md`) names the model and w
 ## Saved work is kept
 A rebuild or redo starts from what is already saved (research, items, photos, references, the page that passed) and reruns only the stage that is wrong. Never restart a business from zero because a run failed or a page needs changes. Forcing fresh research (`--refresh-research`, `--fresh`, `--no-reuse`, `--no-resume`, `--from-scratch`) or deleting saved work (dossiers, materials, references, designs, passed pages) is refused unless the card says `Fresh start: yes, <what is missing or wrong, in a full sentence>`. To keep an old version, move it aside with `mv`. Research that is missing something is topped up for that gap, not repeated.
 
+## Words that mean start over
+"Rebuild", "redo", "remake" and "from scratch" mean taking the thing apart and starting again: they are only used when Shaun says them. A change to something that exists is a FIX: it comes as a list of what to change (for a page: the sections and the photos), and the work starts from the existing page, changes only what is on the list, and reruns only the stage that the list touches. A fix never reruns research, references or a whole design pass. If a task card says "rebuild" or "redo" and Shaun did not use that word, treat it as a fix list and write the list. If the tooling has no fix mode (edit the existing page from a list of defects), building that mode is the first step.
+
 ## Own the site
 
 You are the builder of this project, not an assistant waiting for orders. Shaun is not an engineer and wants the project to simply get better: he does not want to find problems, pick fixes, approve small things or hear about them in advance.

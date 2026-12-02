@@ -1018,14 +1018,16 @@ for (const c of ['git -C ~/my-ai-system pull --ff-only', 'git -C ~/my-ai-system 
   addLine('Design edit: small'); t('design edit: "Design edit: small" allows a change to an existing page', decision(edit('sites/a/index.html')), 'allow');
   t('design edit: "Design edit: small" does not allow a new page', decision(edit('sites/b/index.html')), 'deny');
   fs.rmSync(path.join(T, 'sites'), { recursive: true, force: true });
-  // time cap: one plain line after 30 active minutes, once
+  // time cap (only where a project sets one; there is no default): one plain line after 30 active minutes, once
   task('ACTIVE', ['src/pages/**'], [], '');
+  { const sjp0 = path.join(T, '.claude/system.json'); fs.writeFileSync(sjp0, JSON.stringify({ ...JSON.parse(fs.readFileSync(sjp0, 'utf8')), taskMinutesCap: 30 })); }
   fs.writeFileSync(path.join(T, '.claude/task-clock.json'), JSON.stringify({ title: 'x', active: 31 * 60000, last: Date.now(), warned: false, recorded: false }));
   const slow = run('done-check.mjs', { session_id: 'clk1', last_assistant_message: 'Working on it.' });
   t('time cap: after 30 active minutes the builder is asked for one plain line', decision(slow) === 'block' && /minutes/.test(slow.reason || ''), true);
   const slow2 = run('done-check.mjs', { session_id: 'clk1', last_assistant_message: 'Working on it.' });
   t('time cap: asked only once', /about \d+ minutes/.test(slow2?.reason || ''), false);
   fs.rmSync(path.join(T, '.claude/task-clock.json'), { force: true });
+  { const sjp1 = path.join(T, '.claude/system.json'); const c1 = JSON.parse(fs.readFileSync(sjp1, 'utf8')); delete c1.taskMinutesCap; fs.writeFileSync(sjp1, JSON.stringify(c1)); }
   // review tiers on the done check: analysis / docs-only work needs no verdict
   task('DONE', [], ['findings in docs/NEXT.md'], '', { type: 'ANALYSIS', done: ['[x] looked'], ledger: ['[x] page'] });
   t('analysis work with no reviewer verdict is not bounced for a missing verdict', /Reviewer verdict/.test(run('done-check.mjs', { session_id: 'rt1', last_assistant_message: 'Done.' })?.reason || ''), false);
@@ -1271,6 +1273,12 @@ for (const c of ['git -C ~/my-ai-system pull --ff-only', 'git -C ~/my-ai-system 
   t('publish-check: stand-in photos with the label pass', publishCheck(mk(page(['standin-1.jpg'], 'Foto de ejemplo: la cambiaremos por la suya'), { 'standin-1.jpg': 1 })).length, 0);
   t('publish-check: a missing picture file is refused', publishCheck(mk(page(['a.jpg', 'gone.jpg']), { 'a.jpg': 1 })).some((x) => /does not exist/.test(x)), true);
   t('publish-check: a folder with no index.html is refused', publishCheck(fs.mkdtempSync(path.join(os.tmpdir(), 'ais-pub-'))).length, 1); }
+// no time limit: a long task is never stopped or made to explain itself by a clock
+{ task('ACTIVE', ['src/pages/**'], [], ''); const sjp = path.join(T, '.claude/system.json'); const cur = JSON.parse(fs.readFileSync(sjp, 'utf8')); delete cur.taskMinutesCap; fs.writeFileSync(sjp, JSON.stringify(cur));
+  const clk = (m) => fs.writeFileSync(path.join(T, '.claude/task-clock.json'), JSON.stringify({ title: 'x', active: m * 60000, last: Date.now(), warned: false, recorded: false }));
+  clk(600); t('no time cap: ten hours on a task does not trigger a "why is it slow" stop', /has run about/.test(JSON.stringify(run('done-check.mjs', { last_assistant_message: 'I changed the page.', session_id: 'clock-a' }))), false);
+  fs.writeFileSync(sjp, JSON.stringify({ ...cur, taskMinutesCap: 30 })); clk(600); t('time cap: a project that sets one still gets it', /has run about/.test(JSON.stringify(run('done-check.mjs', { last_assistant_message: 'I changed the page.', session_id: 'clock-b' }))), true);
+  fs.writeFileSync(sjp, JSON.stringify(cur)); fs.rmSync(path.join(T, '.claude/task-clock.json'), { force: true }); }
 t('MASTER-CHAT.md exists in the master and is not installed into projects', fs.existsSync(path.join(SRC, 'MASTER-CHAT.md')) && !fs.existsSync(path.join(T, 'MASTER-CHAT.md')), true);
 { const dst = fs.mkdtempSync(path.join(os.tmpdir(), 'ais-inst-')); const other = fs.mkdtempSync(path.join(os.tmpdir(), 'ais-cwd-')); const r = spawnSync('bash', [path.join(path.dirname(new URL(import.meta.url).pathname), '../install.sh'), dst], { cwd: other, encoding: 'utf8' }); t('installer works when run from any folder (not only the master folder)', r.status, 0); t('installer puts the rating images into the project', fs.existsSync(path.join(dst, 'docs/design/anchors/pass-01-daflores.jpg')), true); fs.rmSync(dst, { recursive: true, force: true }); fs.rmSync(other, { recursive: true, force: true }); }
 fs.rmSync(T, { recursive: true, force: true }); console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

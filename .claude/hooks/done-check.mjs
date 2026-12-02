@@ -185,8 +185,8 @@ function main() {
   let input = {}; try { input = JSON.parse(fs.readFileSync(0, 'utf8') || '{}'); } catch { return; }
   const root = projectRoot(input.cwd); const file = path.join(os.tmpdir(), `ais-stop-${String(input.session_id || 'x').replace(/[^\w-]/g, '')}.count`);
   // Time cap: one plain line from the builder when a task has run long (active time, gaps over 10 minutes not counted).
-  const clock = tickClock(root); const capMin = Number.isFinite(system(root).taskMinutesCap) ? system(root).taskMinutesCap : 30;
-  if (clock && !clock.warned && readTask(root).status === 'ACTIVE' && clock.active >= capMin * 60000) {
+  const clock = tickClock(root); const capMin = Number.isFinite(system(root).taskMinutesCap) && system(root).taskMinutesCap > 0 ? system(root).taskMinutesCap : 0; // no time limit unless a project sets one (Shaun, 2026-12-02: a clock only makes the builder explain and stop)
+  if (capMin && clock && !clock.warned && readTask(root).status === 'ACTIVE' && clock.active >= capMin * 60000) {
     writeClock(root, { ...clock, warned: true });
     process.stdout.write(JSON.stringify({ decision: 'block', reason: `This task has run about ${Math.round(clock.active / 60000)} minutes. Tell Shaun in ONE plain sentence what is making it slow (for example waiting on a reviewer, a long test run, a slow build) and what you will do about it. Then carry on.` })); return;
   }

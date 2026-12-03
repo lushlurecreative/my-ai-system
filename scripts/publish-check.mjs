@@ -19,6 +19,9 @@ export function publishCheck(dir) {
   for (const i of imgs) { const h = sha(i.f); if (seen.has(h)) problems.push(`The same photo appears twice on the page (${seen.get(h)} and ${i.u}). A page may not repeat a photo; use fewer photos instead.`); else seen.set(h, i.u); }
   const byBase = new Map(); for (const i of imgs) { const b = path.basename(i.u).replace(/\.[a-z]+$/i, ''); const [base, variant = ''] = b.split('__'); if (!byBase.has(base)) byBase.set(base, []); byBase.get(base).push(variant); }
   for (const [base, vs] of byBase) { const slots = new Set(vs.map((v) => (/^hero-(desktop|phone)$/.test(v) ? 'hero' : v || 'plain'))); if (slots.size >= 2) problems.push(`One source photo (${base}) is used in ${slots.size} places on the page (${[...slots].join(', ')}). Use it once.`); }
+  // the same picture file placed in several <img> tags is also a repeat
+  { const count = new Map(); for (const m of html.matchAll(/<img\b[^>]*?\bsrc\s*=\s*["']([^"']+)["']/gi)) { const u = m[1].split(/[?#]/)[0]; count.set(u, (count.get(u) || 0) + 1); }
+    for (const i of imgs) { const n = count.get(i.u) || 0; if (n >= 2) problems.push(`${i.u} is placed ${n} times on the page. A photo appears once; use fewer photos instead.`); } }
   // 3. no placeholder text
   const PLACEHOLDERS = [/tu precio aqu[ií]/i, /precio por confirmar/i, /por confirmar/i, /\bto be confirmed\b/i, /\btbd\b/i, /lorem ipsum/i, /placeholder/i, /\binsert (?:text|photo|image)\b/i, /pr[oó]ximamente/i];
   for (const r of PLACEHOLDERS) { const m = visible.match(r); if (m) problems.push(`The page shows placeholder text ("${m[0]}"). Leave out what is not known, or send the visitor to WhatsApp.`); }

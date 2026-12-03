@@ -1267,6 +1267,7 @@ for (const c of ['git -C ~/my-ai-system pull --ff-only', 'git -C ~/my-ai-system 
   t('publish-check: a clean page passes', publishCheck(mk(page(['a.jpg', 'b.jpg']), { 'a.jpg': 1, 'b.jpg': 2 })).length, 0);
   t('publish-check: the same photo twice is refused', publishCheck(mk(page(['a.jpg', 'b.jpg']), { 'a.jpg': 1, 'b.jpg': 1 })).some((x) => /same photo/.test(x)), true);
   t('publish-check: crops of one source photo in several places are refused', publishCheck(mk(page(['standin-x__l169-center.jpg', 'standin-x__sq-center.jpg'], 'Foto de ejemplo'), { 'standin-x__l169-center.jpg': 1, 'standin-x__sq-center.jpg': 2 })).some((x) => /one source photo/i.test(x)), true);
+  t('publish-check: the same file placed twice in img tags is refused', publishCheck(mk(page(['a.jpg', 'a.jpg']), { 'a.jpg': 1 })).some((x) => /placed 2 times/.test(x)), true);
   t('publish-check: a desktop and a phone version of the same hero count as one place', publishCheck(mk(page(['standin-x__hero-desktop.jpg', 'standin-x__hero-phone.jpg'], 'Foto de ejemplo'), { 'standin-x__hero-desktop.jpg': 1, 'standin-x__hero-phone.jpg': 2 })).some((x) => /one source photo/i.test(x)), false);
   t('publish-check: placeholder price text is refused', publishCheck(mk(page(['a.jpg'], 'Precios: Tu precio aquí'), { 'a.jpg': 1 })).some((x) => /placeholder/.test(x)), true);
   t('publish-check: stand-in photos without a visible label are refused', publishCheck(mk(page(['standin-1.jpg']), { 'standin-1.jpg': 1 })).some((x) => /label/.test(x)), true);

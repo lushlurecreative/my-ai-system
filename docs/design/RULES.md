@@ -42,3 +42,7 @@ Never: layout templates or presets for customer sites (shared code only for form
 
 ## Ship rule (Shaun, 2026-12-01)
 A sample site is good enough to send when: it loads on a phone, it carries the business's own name, logo and colours, its own photos are used and every other photo is labelled, and the WhatsApp, call and map buttons work. The first pass that meets that ships. One repair pass at most, for a defect a customer would see (an empty box, an unreadable heading, a broken button); the critic's taste notes go to the case file and never trigger another pass. No separate reviewer agent on a customer site: the page checks are the review. Do not rebuild a page that already meets the bar.
+
+## Addresses (Shaun, 2026-12-03)
+A business's live address is always `https://<business-name>.sitelaunchpros.com`. The showcase address (`site-launch-showcase.lovable.app/sites/...`) is a working copy for checking, never the address given as "live", never the link in a message. A page is not live or ready until its own address loads and passes the phone check. A business whose address is not connected yet is reported as "blocked: needs its domain connected", with the exact step, never marked ready on the showcase address.
+

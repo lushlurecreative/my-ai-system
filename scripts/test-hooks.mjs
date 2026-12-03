@@ -1274,6 +1274,11 @@ for (const c of ['git -C ~/my-ai-system pull --ff-only', 'git -C ~/my-ai-system 
   t('publish-check: stand-in photos with the label pass', publishCheck(mk(page(['standin-1.jpg'], 'Foto de ejemplo: la cambiaremos por la suya'), { 'standin-1.jpg': 1 })).length, 0);
   t('publish-check: an invented statement of the business\'s intent is refused', publishCheck(mk(page(['a.jpg'], 'Es nuestra manera de decirle que su mascota entra aqu\u00ed para ser cuidada'), { 'a.jpg': 1 })).some((x) => /own voice/.test(x)), true);
   t('publish-check: the same statement is allowed when the research says it', publishCheck(mk(page(['a.jpg'], 'Es nuestra manera de decirle que su mascota entra aqu\u00ed'), { 'a.jpg': 1 }), 'The owner wrote: es nuestra manera de decirle que su mascota entra aqu\u00ed para ser cuidada').length, 0);
+  t('publish-check: map coordinates shown to customers are refused', publishCheck(mk(page(['a.jpg'], 'Coordenadas 2.9175\u00b0 S 78.9953\u00b0 W'), { 'a.jpg': 1 })).some((x) => /coordinates/.test(x)), true);
+  t('publish-check: a section that describes the logo is refused', publishCheck(mk(page(['a.jpg'], 'La marca de Punto Brasa'), { 'a.jpg': 1 })).some((x) => /logo or brand/.test(x)), true);
+  t('publish-check: a word repeated as decoration is refused', publishCheck(mk(page(['a.jpg'], 'Cajabamba Cajabamba Cajabamba'), { 'a.jpg': 1 })).some((x) => /repeats one word/.test(x)), true);
+  t('publish-check: mixing usted and t\u00fa is refused', publishCheck(mk(page(['a.jpg'], 'Ll\u00e1menos hoy. Esta es tu foto'), { 'a.jpg': 1 })).some((x) => /mixes formal/.test(x)), true);
+  t('publish-check: consistent usted passes', publishCheck(mk(page(['a.jpg'], 'Ll\u00e1menos hoy. Esta es su foto'), { 'a.jpg': 1 })).length, 0);
   t('publish-check: a missing picture file is refused', publishCheck(mk(page(['a.jpg', 'gone.jpg']), { 'a.jpg': 1 })).some((x) => /does not exist/.test(x)), true);
   t('publish-check: a folder with no index.html is refused', publishCheck(fs.mkdtempSync(path.join(os.tmpdir(), 'ais-pub-'))).length, 1); }
 // no time limit: a long task is never stopped or made to explain itself by a clock

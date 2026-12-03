@@ -1272,6 +1272,8 @@ for (const c of ['git -C ~/my-ai-system pull --ff-only', 'git -C ~/my-ai-system 
   t('publish-check: placeholder price text is refused', publishCheck(mk(page(['a.jpg'], 'Precios: Tu precio aquí'), { 'a.jpg': 1 })).some((x) => /placeholder/.test(x)), true);
   t('publish-check: stand-in photos without a visible label are refused', publishCheck(mk(page(['standin-1.jpg']), { 'standin-1.jpg': 1 })).some((x) => /label/.test(x)), true);
   t('publish-check: stand-in photos with the label pass', publishCheck(mk(page(['standin-1.jpg'], 'Foto de ejemplo: la cambiaremos por la suya'), { 'standin-1.jpg': 1 })).length, 0);
+  t('publish-check: an invented statement of the business\'s intent is refused', publishCheck(mk(page(['a.jpg'], 'Es nuestra manera de decirle que su mascota entra aqu\u00ed para ser cuidada'), { 'a.jpg': 1 })).some((x) => /own voice/.test(x)), true);
+  t('publish-check: the same statement is allowed when the research says it', publishCheck(mk(page(['a.jpg'], 'Es nuestra manera de decirle que su mascota entra aqu\u00ed'), { 'a.jpg': 1 }), 'The owner wrote: es nuestra manera de decirle que su mascota entra aqu\u00ed para ser cuidada').length, 0);
   t('publish-check: a missing picture file is refused', publishCheck(mk(page(['a.jpg', 'gone.jpg']), { 'a.jpg': 1 })).some((x) => /does not exist/.test(x)), true);
   t('publish-check: a folder with no index.html is refused', publishCheck(fs.mkdtempSync(path.join(os.tmpdir(), 'ais-pub-'))).length, 1); }
 // no time limit: a long task is never stopped or made to explain itself by a clock

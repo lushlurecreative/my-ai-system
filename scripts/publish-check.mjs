@@ -4,7 +4,7 @@
 // Why it exists (Shaun, 2026-12-01): the checks ran in the middle of the build, a later repair step changed the page, and what went live was never checked.
 import fs from 'node:fs'; import path from 'node:path'; import crypto from 'node:crypto';
 
-export function publishCheck(dir) {
+export function publishCheck(dir, evidenceText = null) {
   const problems = []; const root = path.resolve(dir);
   const index = path.join(root, 'index.html'); if (!fs.existsSync(index)) return [`There is no index.html in ${dir}.`];
   const files = []; const walk = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isDirectory()) { if (!/^(node_modules|\.git)$/.test(e.name)) walk(p); } else files.push(p); } }; walk(root);
@@ -25,12 +25,17 @@ export function publishCheck(dir) {
   // 3. no placeholder text
   const PLACEHOLDERS = [/tu precio aqu[ií]/i, /precio por confirmar/i, /por confirmar/i, /\bto be confirmed\b/i, /\btbd\b/i, /lorem ipsum/i, /placeholder/i, /\binsert (?:text|photo|image)\b/i, /pr[oó]ximamente/i];
   for (const r of PLACEHOLDERS) { const m = visible.match(r); if (m) problems.push(`The page shows placeholder text ("${m[0]}"). Leave out what is not known, or send the visitor to WhatsApp.`); }
+  // 3b. no invented statements in the business's voice about its intent, history or values: each needs to appear in the research
+  const CLAIMS = [/es nuestra manera de[^.]{0,80}/i, /nuestra (?:misi[o\u00f3]n|visi[o\u00f3]n|historia|filosof[i\u00ed]a|pasi[o\u00f3]n)[^.]{0,60}/i, /nuestros valores/i, /m[a\u00e1]s de \d+ a[\u00f1n]os[^.]{0,40}/i, /desde (?:hace )?(?:el )?\d{4}/i, /fundad[oa] en[^.]{0,30}/i, /creemos (?:en|que)[^.]{0,60}/i, /nos apasiona[^.]{0,60}/i, /nacimos[^.]{0,60}/i, /con (?:amor|pasi[o\u00f3]n) y dedicaci[o\u00f3]n/i];
+  const ev = evidenceText === null ? '' : String(evidenceText).toLowerCase().replace(/\s+/g, ' ');
+  for (const r of CLAIMS) { const m = visible.match(r); if (m && !(ev && ev.includes(m[0].toLowerCase().trim()))) problems.push(`The page says, in the business's own voice, "${m[0].slice(0, 90)}". The research does not state this. Remove it, or quote what the business itself wrote (pass the research text with --evidence).`); }
   // 4. a page that uses stand-in photos says so on the page
   const usesStandin = [...refs].some((u) => /stand-?in/i.test(u)); if (usesStandin && !/foto de ejemplo|imagen de ejemplo|foto de muestra|imagen de muestra|ejemplo/i.test(visible)) problems.push('The page uses stand-in photos but has no visible example-photo label.');
   return problems;
 }
 if (import.meta.url === `file://${process.argv[1]}`) {
-  const dir = process.argv[2]; if (!dir) { console.error('Usage: node publish-check.mjs <site-folder>'); process.exit(2); }
-  const p = publishCheck(dir); if (!p.length) { console.log('publish-check: nothing wrong. Safe to publish.'); process.exit(0); }
+  const dir = process.argv[2]; if (!dir) { console.error('Usage: node publish-check.mjs <site-folder> [--evidence <research-text-file-or-folder>]'); process.exit(2); }
+  const ei = process.argv.indexOf('--evidence'); let evidence = null; if (ei > 0) { const ep = process.argv[ei + 1]; evidence = ''; const rd = (f) => { try { evidence += fs.readFileSync(f, 'utf8') + '\n'; } catch { /* skip */ } }; try { if (fs.statSync(ep).isDirectory()) { const walkE = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const q = path.join(d, e.name); if (e.isDirectory()) walkE(q); else if (/\.(md|txt|json)$/i.test(e.name)) rd(q); } }; walkE(ep); } else rd(ep); } catch { /* no evidence */ } }
+  const p = publishCheck(dir, evidence); if (!p.length) { console.log('publish-check: nothing wrong. Safe to publish.'); process.exit(0); }
   console.log(`publish-check: ${p.length} problem${p.length === 1 ? '' : 's'} found. Do not publish.\n` + p.map((x, i) => `${i + 1}. ${x}`).join('\n')); process.exit(1);
 }

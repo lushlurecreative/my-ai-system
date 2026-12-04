@@ -803,6 +803,30 @@ for (const c of ['git -C ~/my-ai-system pull --ff-only', 'git -C ~/my-ai-system 
   t('whole-name: a quoted path is still stopped', xw('sed -i s/a/b/ "src/lib/pricing.ts"'), 'deny');
   fs.rmSync(XW, { recursive: true, force: true });
 }
+// ---- additions: short paths after "cd <folder>" belong to that folder; script text such as c=1 is never a save ----
+{
+  const XD = fs.mkdtempSync(path.join(os.tmpdir(), 'ais-cd-')); execSync(`bash "${SRC}/install.sh" "${XD}"`, { stdio: 'ignore' });
+  fs.writeFileSync(path.join(XD, 'PROTECTED.md'), '# P\n\n## Protected files\n- `src/lib/pricing.ts`\n');
+  fs.writeFileSync(path.join(XD, 'docs/TASK.md'), '# Current task\n\nStatus: ACTIVE\nType: BUILD\n\nTask:\n- Redesign homepage\n\nAllowed paths:\n- .holo/site/**\n\nTools needed:\n- none\n\nDone means:\n- [ ] works\n\nEvidence:\n\nReviewer verdict:\n- \n');
+  const run = (hook, c) => decision(JSON.parse(execSync(`node "${XD}/.claude/hooks/${hook}"`, { input: JSON.stringify({ cwd: XD, tool_name: 'Bash', tool_input: { command: c } }), encoding: 'utf8' }) || 'null'));
+  const sg = (c) => run('scope-guard.mjs', c); const pr = (c) => run('protected-paths.mjs', c);
+  t('cd-folder: a save with a short path after cd into the allowed folder is allowed', sg('cd .holo/site && cp /tmp/a src/pages/Index.tsx'), 'allow');
+  t('cd-folder: a redirect with a short path after cd into the allowed folder is allowed', sg('cd .holo/site && echo hi > src/pages/Index.tsx'), 'allow');
+  t('cd-folder: the same short path without cd is the project root and is still stopped', sg('cp /tmp/a src/pages/Index.tsx'), 'deny');
+  t('cd-folder: cd to a folder outside the allowed paths is still stopped', sg('cd docs-other && cp /tmp/a x.txt'), 'deny');
+  t('cd-folder: cd then back out is judged as the root', sg('cd .holo/site && cd .. && cp /tmp/a src/x.ts'), 'deny');
+  t('cd-folder: an unknown folder (variable) skips short paths rather than guessing', sg('cd $SITE && cp /tmp/a src/pages/Index.tsx'), 'allow');
+  t('script text: c=1 inside a python script is not a save', sg('python3 - <<EOF\nc=1\nif c > 0: print(c)\nEOF'), 'allow');
+  t('script text: a variable set in front of a command is not a path', sg('c=1 node .holo/site/build.mjs'), 'allow');
+  t('script text: rm with a name=value argument does not name a file', sg('rm c=1'), 'allow');
+  t('protected: the root file by short path is still stopped', pr('sed -i s/a/b/ src/lib/pricing.ts'), 'deny');
+  t('protected: the same short path after cd into the nested folder is a different file', pr('cd .holo/site && sed -i s/a/b/ src/lib/pricing.ts'), 'allow');
+  t('protected: a path under the nested folder is a different file', pr('sed -i s/a/b/ .holo/site/src/lib/pricing.ts'), 'allow');
+  t('protected: cd into the nested folder, back out, then the root file is still stopped', pr('cd .holo/site && cd .. && cd .. && sed -i s/a/b/ src/lib/pricing.ts'), 'deny');
+  t('protected: cd into the root folder by absolute path, then the short path, is still stopped', pr(`cd ${XD} && sed -i s/a/b/ src/lib/pricing.ts`), 'deny');
+  t('protected: cd into the folder that holds the file, then the bare name, is still stopped', pr('cd src/lib && sed -i s/a/b/ pricing.ts'), 'deny');
+  fs.rmSync(XD, { recursive: true, force: true });
+}
 // ---- additions: file-name case never matters; no chatter about notes on the system itself ----
 {
   const XC = fs.mkdtempSync(path.join(os.tmpdir(), 'ais-case-')); execSync(`bash "${SRC}/install.sh" "${XC}"`, { stdio: 'ignore' });

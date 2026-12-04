@@ -102,14 +102,33 @@ export function gateActivation(root, text) {
 // Shell commands that write files follow the same rules as edits. Quoted text and heredoc bodies are ignored; a path with a variable or wildcard cannot be checked and is skipped.
 const NOISE = (c) => stripInertHeredocs(c).replace(/'[^']*'|"(?:[^"\\]|\\.)*"/g, '""');
 const TMP = [os.tmpdir(), '/tmp', '/private/tmp', '/var/tmp', '/var/folders', '/private/var/folders'];
+// Where a relative path really lands: after "cd <folder>" (or pushd) the short paths that follow belong to that folder, not to the project root. An unknown folder (a variable, "cd -", a home shortcut) means the relative paths cannot be checked and are skipped.
+const INTERPRETER = /^(?:python[0-9.]*|pypy3?|node|nodejs|deno|bun|ruby|irb|perl|php|lua|awk|gawk|mawk|Rscript|tsx|ts-node)$/;
+const dropCodeHeredocs = (text) => { // the body of a heredoc fed to an interpreter is that language's code (c=1, a > b), not shell commands
+  const lines = String(text || '').split('\n'); const out = [];
+  for (let i = 0; i < lines.length; i++) {
+    out.push(lines[i]); const m = lines[i].match(/(?<!<)<<(?!<)-?\s*(['"]?)(\w+)\1/); if (!m) continue;
+    const feeder = (lines[i].slice(0, m.index).split(/&&|\|\||[;|&]/).pop().trim().replace(/^(?:(?:sudo|env|time|command)\s+|\w+=\S*\s+)+/, '').split(/\s+/)[0] || '').replace(/^.*\//, '');
+    if (!INTERPRETER.test(feeder)) continue; let end = -1; for (let k = i + 1; k < lines.length; k++) if (lines[k].trim() === m[2]) { end = k; break; } if (end >= 0) i = end;
+  }
+  return out.join('\n');
+};
 export function shellTargets(cmd) {
-  const c = NOISE(String(cmd || '')); const out = [];
-  for (const m of c.matchAll(/(?<!>)(?:\d|&)?>>?(?!&)\s*([^\s;&|<>()"]+)/g)) out.push(m[1]);
-  for (const seg of c.split(/[;&|\n]+/)) {
-    const a = seg.trim().split(/\s+/).filter(Boolean); if (!a.length) continue; const cmdName = a[0].replace(/^.*\//, ''); const args = a.slice(1).filter((x) => !x.startsWith('-') && x !== '""' && !/[<>]/.test(x));
-    if (cmdName === 'tee' || cmdName === 'cp' || cmdName === 'install') { if (args.length) out.push(args[args.length - 1]); }
-    else if (cmdName === 'mv' || cmdName === 'rm') out.push(...args);
-    else if (cmdName === 'sed' && a.some((x) => /^-[a-zA-Z]*i/.test(x)) && args.length) out.push(args[args.length - 1]);
+  const c = NOISE(dropCodeHeredocs(String(cmd || ''))); const out = []; const stack = []; let base = '';
+  const at = (raw) => (base === null && !raw.startsWith('/') && !raw.startsWith('~') ? null : (base && !raw.startsWith('/') && !raw.startsWith('~') ? path.join(base, raw) : raw));
+  const push = (raw) => { const r = at(raw); if (r) out.push(r); };
+  for (const seg of c.split(/&&|\|\||[;&|\n]+/)) {
+    const hadOpen = /^\s*\(/.test(seg); if (hadOpen) stack.push(base); const body = seg.replace(/^[\s(]+/, '').replace(/[\s)]+$/, '');
+    for (const m of body.matchAll(/(?<!>)(?:\d|&)?>>?(?!&)\s*([^\s;&|<>()"]+)/g)) push(m[1]);
+    let a = body.split(/\s+/).filter(Boolean); while (a.length && (/^[A-Za-z_]\w*=\S*$/.test(a[0]) || /^(?:sudo|env|time|command|builtin|nohup)$/.test(a[0]))) a = a.slice(1);
+    if (a.length) {
+      const cmdName = a[0].replace(/^.*\//, ''); const args = a.slice(1).filter((x) => !x.startsWith('-') && x !== '""' && !/[<>]/.test(x) && !/^[A-Za-z_]\w*=/.test(x));
+      if (cmdName === 'cd' || cmdName === 'pushd') { const d = (args[0] || '').replace(/^["']|["']$/g, ''); if (!d || d === '~') base = null; else if (/[$`*?{]|^-$|^~/.test(d)) base = null; else if (d.startsWith('/')) base = d; else if (base === null) base = null; else base = path.join(base || '.', d) === '.' ? '' : path.join(base || '.', d); }
+      else if (cmdName === 'tee' || cmdName === 'cp' || cmdName === 'install') { if (args.length) push(args[args.length - 1]); }
+      else if (cmdName === 'mv' || cmdName === 'rm') args.forEach(push);
+      else if (cmdName === 'sed' && a.some((x) => /^-[a-zA-Z]*i/.test(x)) && args.length) push(args[args.length - 1]);
+    }
+    if (/\)\s*$/.test(seg) && stack.length) base = stack.pop();
   }
   return out.map((x) => x.replace(/^["']|["']$/g, '')).filter(Boolean);
 }

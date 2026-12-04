@@ -8,19 +8,28 @@ const DESTRUCTIVE = /(?<![A-Za-z_])(delete\s+from|drop\s+(?:table|function|schem
 const EXEC_BIN = /\b(?:python[0-9.]*|pypy3?|node|nodejs|deno|bun|bunx|ruby|irb|perl|php|lua|awk|gawk|mawk|dd|install|ln|truncate|rsync|touch|chmod|chown|ed|ex|vim?|nano|emacs|tar|unzip|zip|sh|bash|zsh|dash|ksh|eval|source|xargs|find|curl|wget|npx|make)\b/;
 const WRITE_API = /\b(?:writeFile\w*|appendFile\w*|createWriteStream|copyFile\w*|rename\w*|unlink\w*|rmSync|write_text|write_bytes|shutil\.(?:copy\w*|move)|os\.(?:rename|replace|remove|unlink)|File\.(?:write|open)|FileUtils\.\w+|file_put_contents|fopen)\b|\bopen\([^)]*['"][wa+]/;
 const WRITES = [/\bsed\s+(?:\S+\s+)*?(?:-[a-zA-Z]*i\b|--in-place)/, /\bperl\s+-[a-zA-Z]*i/, /\btee\b/, /\bcp\b/, /\bmv\b/, /\brm\b/, /\bpatch\b/, /\bgit\s+(?:checkout|restore|apply|am|rm|mv|reset)\b/, />>?/, EXEC_BIN, WRITE_API];
-// A protected name counts as named only as a whole path piece: "index.ts" is not inside "Index.tsx", and "src/pages/index.ts" is not "supabase/functions/analyze-deal/index.ts" (a project, 2026-12-03: a git commit of src/pages/Index.tsx was refused as the engine file). A bare file name still counts (the shell may be in that folder), and a partial path counts only if it is the tail of the protected path.
+// A protected name counts as named only as a whole path piece: "index.ts" is not inside "Index.tsx", and "src/pages/index.ts" is not "supabase/functions/analyze-deal/index.ts" (a project, 2026-12-03: a git commit of src/pages/Index.tsx was refused as the engine file). A bare file name still counts (the shell may be in that folder), and a partial path counts only if it is the tail of the protected path. After "cd <folder>" a short path belongs to that folder (a nested copy of the project such as a design worktree has its own src/lib/pricing.ts), and a path under another folder of the project is a different file.
 const PATHCH = /[\w.\-\/]/;
-export function namedIn(text, name, files = [], prefixes = []) {
+const norm = (p) => { const out = []; for (const x of String(p).split('/')) { if (!x || x === '.') continue; if (x === '..') { if (!out.length) return null; out.pop(); } else out.push(x); } return out.join('/'); };
+export function namedIn(text, name, files = [], prefixes = [], root = '') {
   if (prefixes.includes(name)) return text.includes(name);
-  const full = files.map((f) => f.toLowerCase()).filter((f) => f === name || f.split('/').pop() === name);
+  const rootN = String(root).replace(/\/+$/, '').toLowerCase(); const prot = files.map((f) => f.toLowerCase()).filter((f) => f === name || f.split('/').pop() === name || (f.includes('*') ? false : f.endsWith('/' + name)));
   let from = 0;
   for (;;) {
     const at = text.indexOf(name, from); if (at < 0) return false; from = at + 1;
     const after = text[at + name.length]; if (after && (/[\w-]/.test(after) || (after === '.' && /\w/.test(text[at + name.length + 1] || '')))) continue;
-    let b = at; while (b > 0 && PATHCH.test(text[b - 1])) b--; const cand = text.slice(b, at + name.length).replace(/^(\.\/)+/, '');
-    if (cand === name) { if (b === at || !/[\w-]/.test(text[at - 1] || ' ')) return true; continue; }
-    if (name.includes('/')) { if (b === at || !/[\w.-]/.test(text[at - 1])) return true; continue; }
-    if (full.some((f) => f === cand || f.endsWith('/' + cand) || cand.endsWith('/' + f) || cand === f)) return true;
+    let b = at; while (b > 0 && PATHCH.test(text[b - 1])) b--; const T = text.slice(b, at + name.length);
+    // the last "cd <folder>" before this path: where the shell is when it runs
+    let cd = null; for (const m of text.slice(0, b).matchAll(/(?:^|[\s;&|(])(?:cd|pushd)\s+(?:"([^"]*)"|'([^']*)'|([^\s;&|)]+))/g)) cd = m[1] ?? m[2] ?? m[3];
+    let base = ''; if (cd !== null) { if (/[$`*?{~]|^-$|(^|\/)\.\.(\/|$)/.test(cd)) cd = null; else if (cd.startsWith('/')) { const c = cd.replace(/\/+$/, '').toLowerCase(); if (rootN && (c === rootN || c.startsWith(rootN + '/'))) base = c.slice(rootN.length).replace(/^\//, ''); else base = '\0abs:' + c; } else base = norm(cd) ?? ''; }
+    const tn = T.replace(/^(?:\.\/)+/, '');
+    let rel = null; // path from the project root, when it can be worked out
+    if (tn.startsWith('/')) { const t = tn.toLowerCase(); if (rootN && t.startsWith(rootN + '/')) rel = t.slice(rootN.length + 1); else if (prot.some((f) => t.endsWith('/' + f))) return true; else continue; }
+    else if (/(^|\/)\.\.\//.test(tn)) { if (prot.some((f) => tn.toLowerCase().endsWith('/' + f) || tn.toLowerCase().endsWith(f))) return true; continue; }
+    else if (base.startsWith('\0abs:')) { const t = (base.slice(5) + '/' + tn).toLowerCase(); if (prot.some((f) => t.endsWith('/' + f))) return true; continue; }
+    else if (cd !== null) rel = norm(base + '/' + tn.toLowerCase());
+    if (rel !== null) { if (prot.some((f) => rel === f)) return true; continue; }
+    const t = tn.toLowerCase(); if (prot.some((f) => t === f || f.endsWith('/' + t) || (name.includes('/') && t === name))) return true;
   }
 }
 const gitv = (args, cwd) => { try { return execFileSync('git', args, { cwd, stdio: ['ignore', 'pipe', 'ignore'], timeout: 4000 }).toString().split('\n').map((x) => x.trim()).filter(Boolean); } catch { return []; } };
@@ -54,7 +63,7 @@ export function check(input) {
   const isProt = (f) => P.files.some((g) => String(f).toLowerCase() === g.toLowerCase() || globRe(g).test(f));
   if (name === 'Bash') {
     const cmd = String(ti.command || '');
-    const qc = quiet(cmd); const qcl = qc.toLowerCase(); const hit = shellNames.find((n) => namedIn(qcl, n.toLowerCase(), P.files, prefixes) && WRITES.some((w) => w.test(qc)));
+    const qc = quiet(cmd); const qcl = qc.toLowerCase(); const hit = shellNames.find((n) => namedIn(qcl, n.toLowerCase(), P.files, prefixes, cwd) && WRITES.some((w) => w.test(qc)));
     const hitFull = hit ? (P.files.find((f) => f === hit || f.split('/').pop() === hit || (f.includes('*') && f.startsWith(hit))) || hit) : hit;
     if (hit && !isOverridden(cwd, hitFull) && !isOverridden(cwd, hit) && !cardCovers(cwd, [hitFull, hit])) return deny(`This shell command may change a protected area (PROTECTED.md). Hard stop until Shaun agrees. ${unlockHint(cwd, 'file', hitFull)}`);
     const okDb = allowedDb(cwd); const okMig = allowedMigrations(cwd); const dbfn = P.db.find((f) => cmd.toLowerCase().includes(f.toLowerCase()) && !okDb.includes(f)); if (dbfn && /migrations\//.test(cmd)) return deny(`This writes a migration touching a protected database function (${dbfn}). ${unlockHintOwner(cwd, 'db', dbfn)}`);

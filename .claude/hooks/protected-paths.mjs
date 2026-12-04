@@ -8,6 +8,21 @@ const DESTRUCTIVE = /(?<![A-Za-z_])(delete\s+from|drop\s+(?:table|function|schem
 const EXEC_BIN = /\b(?:python[0-9.]*|pypy3?|node|nodejs|deno|bun|bunx|ruby|irb|perl|php|lua|awk|gawk|mawk|dd|install|ln|truncate|rsync|touch|chmod|chown|ed|ex|vim?|nano|emacs|tar|unzip|zip|sh|bash|zsh|dash|ksh|eval|source|xargs|find|curl|wget|npx|make)\b/;
 const WRITE_API = /\b(?:writeFile\w*|appendFile\w*|createWriteStream|copyFile\w*|rename\w*|unlink\w*|rmSync|write_text|write_bytes|shutil\.(?:copy\w*|move)|os\.(?:rename|replace|remove|unlink)|File\.(?:write|open)|FileUtils\.\w+|file_put_contents|fopen)\b|\bopen\([^)]*['"][wa+]/;
 const WRITES = [/\bsed\s+(?:\S+\s+)*?(?:-[a-zA-Z]*i\b|--in-place)/, /\bperl\s+-[a-zA-Z]*i/, /\btee\b/, /\bcp\b/, /\bmv\b/, /\brm\b/, /\bpatch\b/, /\bgit\s+(?:checkout|restore|apply|am|rm|mv|reset)\b/, />>?/, EXEC_BIN, WRITE_API];
+// A protected name counts as named only as a whole path piece: "index.ts" is not inside "Index.tsx", and "src/pages/index.ts" is not "supabase/functions/analyze-deal/index.ts" (a project, 2026-12-03: a git commit of src/pages/Index.tsx was refused as the engine file). A bare file name still counts (the shell may be in that folder), and a partial path counts only if it is the tail of the protected path.
+const PATHCH = /[\w.\-\/]/;
+export function namedIn(text, name, files = [], prefixes = []) {
+  if (prefixes.includes(name)) return text.includes(name);
+  const full = files.map((f) => f.toLowerCase()).filter((f) => f === name || f.split('/').pop() === name);
+  let from = 0;
+  for (;;) {
+    const at = text.indexOf(name, from); if (at < 0) return false; from = at + 1;
+    const after = text[at + name.length]; if (after && (/[\w-]/.test(after) || (after === '.' && /\w/.test(text[at + name.length + 1] || '')))) continue;
+    let b = at; while (b > 0 && PATHCH.test(text[b - 1])) b--; const cand = text.slice(b, at + name.length).replace(/^(\.\/)+/, '');
+    if (cand === name) { if (b === at || !/[\w-]/.test(text[at - 1] || ' ')) return true; continue; }
+    if (name.includes('/')) { if (b === at || !/[\w.-]/.test(text[at - 1])) return true; continue; }
+    if (full.some((f) => f === cand || f.endsWith('/' + cand) || cand.endsWith('/' + f) || cand === f)) return true;
+  }
+}
 const gitv = (args, cwd) => { try { return execFileSync('git', args, { cwd, stdio: ['ignore', 'pipe', 'ignore'], timeout: 4000 }).toString().split('\n').map((x) => x.trim()).filter(Boolean); } catch { return []; } };
 // Only the files this command will actually commit or push. Untracked folders that nothing stages are never looked at.
 const tokens = (seg) => (seg.match(/"[^"]*"|'[^']*'|\S+/g) || []).map((t) => t.replace(/^["']|["']$/g, ''));
@@ -39,7 +54,7 @@ export function check(input) {
   const isProt = (f) => P.files.some((g) => String(f).toLowerCase() === g.toLowerCase() || globRe(g).test(f));
   if (name === 'Bash') {
     const cmd = String(ti.command || '');
-    const qc = quiet(cmd); const qcl = qc.toLowerCase(); const hit = shellNames.find((n) => qcl.includes(n.toLowerCase()) && WRITES.some((w) => w.test(qc)));
+    const qc = quiet(cmd); const qcl = qc.toLowerCase(); const hit = shellNames.find((n) => namedIn(qcl, n.toLowerCase(), P.files, prefixes) && WRITES.some((w) => w.test(qc)));
     const hitFull = hit ? (P.files.find((f) => f === hit || f.split('/').pop() === hit || (f.includes('*') && f.startsWith(hit))) || hit) : hit;
     if (hit && !isOverridden(cwd, hitFull) && !isOverridden(cwd, hit) && !cardCovers(cwd, [hitFull, hit])) return deny(`This shell command may change a protected area (PROTECTED.md). Hard stop until Shaun agrees. ${unlockHint(cwd, 'file', hitFull)}`);
     const okDb = allowedDb(cwd); const okMig = allowedMigrations(cwd); const dbfn = P.db.find((f) => cmd.toLowerCase().includes(f.toLowerCase()) && !okDb.includes(f)); if (dbfn && /migrations\//.test(cmd)) return deny(`This writes a migration touching a protected database function (${dbfn}). ${unlockHintOwner(cwd, 'db', dbfn)}`);

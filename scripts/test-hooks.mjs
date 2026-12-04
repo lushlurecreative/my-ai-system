@@ -786,6 +786,23 @@ for (const c of ['git -C ~/my-ai-system pull --ff-only', 'git -C ~/my-ai-system 
   xcard('DONE', ['src/lib/pricing.ts']); t('exec write: not allowed once the card is DONE', xs(`python3 -c "open('src/lib/pricing.ts','w').write('x')"`), 'deny');
   fs.rmSync(XP, { recursive: true, force: true });
 }
+// ---- additions: a protected file name matches only as a whole path piece (a project, 2026-12-03: Index.tsx was refused as analyze-deal/index.ts) ----
+{
+  const XW = fs.mkdtempSync(path.join(os.tmpdir(), 'ais-whole-')); execSync(`bash "${SRC}/install.sh" "${XW}"`, { stdio: 'ignore' });
+  fs.writeFileSync(path.join(XW, 'PROTECTED.md'), '# P\n\n## Protected files\n- `supabase/functions/analyze-deal/index.ts`\n- `src/lib/pricing.ts`\n');
+  fs.writeFileSync(path.join(XW, 'docs/TASK.md'), '# Current task\n\nStatus: ACTIVE\nType: BUILD\n\nTask:\n- Holo page\n\nAllowed paths:\n- .holo/site/src/pages/Index.tsx\n\nTools needed:\n- none\n\nDone means:\n- [ ] works\n\nEvidence:\n\nReviewer verdict:\n- \n');
+  const xw = (c) => decision(JSON.parse(execSync(`node "${XW}/.claude/hooks/protected-paths.mjs"`, { input: JSON.stringify({ cwd: XW, tool_name: 'Bash', tool_input: { command: c } }), encoding: 'utf8' }) || 'null'));
+  t('whole-name: a git commit of Index.tsx with a heredoc message is not the engine file', xw('git add .holo/site/src/pages/Index.tsx && git commit -m "$(cat <<\'EOF\'\nholo page\n\nCo-Authored-By: X <noreply@x.com>\nEOF\n)"'), 'allow');
+  t('whole-name: sed on Index.tsx is not the engine file', xw('sed -i s/a/b/ .holo/site/src/pages/Index.tsx'), 'allow');
+  t('whole-name: a file with the same name in another folder is not the protected one', xw('sed -i s/a/b/ src/pages/index.ts'), 'allow');
+  t('whole-name: pricing.ts.bak is not pricing.ts', xw('echo x > src/lib/pricing.ts.bak'), 'allow');
+  t('whole-name: the engine file by full path is still stopped', xw('sed -i s/a/b/ supabase/functions/analyze-deal/index.ts'), 'deny');
+  t('whole-name: the engine file by its folder tail is still stopped', xw('sed -i s/a/b/ analyze-deal/index.ts'), 'deny');
+  t('whole-name: a bare file name is still stopped (the shell may be in that folder)', xw('sed -i s/a/b/ index.ts'), 'deny');
+  t('whole-name: an absolute path to the engine file is still stopped', xw('sed -i s/a/b/ /home/u/proj/supabase/functions/analyze-deal/index.ts'), 'deny');
+  t('whole-name: a quoted path is still stopped', xw('sed -i s/a/b/ "src/lib/pricing.ts"'), 'deny');
+  fs.rmSync(XW, { recursive: true, force: true });
+}
 // ---- additions: file-name case never matters; no chatter about notes on the system itself ----
 {
   const XC = fs.mkdtempSync(path.join(os.tmpdir(), 'ais-case-')); execSync(`bash "${SRC}/install.sh" "${XC}"`, { stdio: 'ignore' });
